@@ -157,6 +157,8 @@ def get_workspace_data(
 	key_results = get_key_results(objective_names)
 	if not scope["read_all"]:
 		key_results = [row for row in key_results if row.name in scope["visible_key_results"]]
+	all_action_items = get_action_items([row.name for row in key_results], limit=0)
+	latest_values = get_latest_submitted_checkin_values([row.name for row in all_action_items])
 	action_items = get_action_items([row.name for row in key_results])
 	if not scope["read_all"]:
 		action_items = [row for row in action_items if row.name in scope["visible_action_items"]]
@@ -165,9 +167,17 @@ def get_workspace_data(
 	active_plan_names = set(get_active_plan_names())
 
 	kr_config_by_name = {row.name: row for row in key_results}
+	all_actions_by_kr = {}
+	for action in all_action_items:
+		all_actions_by_kr.setdefault(action.parent_key_result, []).append(action)
 	actions_by_kr = {}
 	for action in action_items:
 		action["history"] = histories.get(action.name, [])
+		action["completion_verified"] = is_action_complete(
+			action,
+			kr_config_by_name[action.parent_key_result],
+			latest_values.get(action.name, action.current_value),
+		)
 		action["has_today_checkin"] = any(
 			str(item.get("checkin_date")) == nowdate() for item in action["history"]
 		)
@@ -196,6 +206,9 @@ def get_workspace_data(
 			if item.status in ("Completed", "Closed") or flt(item.progress or 0) >= 100
 		)
 		kr["total_action_items"] = len(kr["action_items"])
+		kr["completion_verified"] = is_key_result_complete(
+			kr, all_actions_by_kr.get(kr.name, []), latest_values
+		)
 		kr["total_checkins"] = sum(len(item["history"]) for item in kr["action_items"])
 		krs_by_objective.setdefault(kr.objective, []).append(kr)
 
@@ -210,7 +223,103 @@ def get_workspace_data(
 		):
 			hierarchy.append(objective)
 
+	verify_objective_completion(hierarchy)
 	return base_response(hierarchy, year, plan, level, owner)
+
+
+def metric_target_met(metric, current_value, *, action_progress=False) -> bool:
+	if current_value is None:
+		return False
+	current = flt(current_value)
+	if metric.metric_type == "Boolean":
+		return bool(current)
+	if action_progress and (metric.metric_type or "Percentage") == "Percentage":
+		return current >= 100
+	baseline = flt(metric.baseline_value)
+	target = flt(metric.target_value)
+	if metric.metric_direction == "Decrease":
+		return target < baseline and current == target
+	return target > baseline and current >= target
+
+
+def is_action_complete(action, kr, current_value) -> bool:
+	metric = action if action.metric_type and action.target_value is not None else kr
+	return (
+		action.status not in {"Blocked", "At Risk"}
+		and flt(action.progress) == 100
+		and metric_target_met(metric, current_value, action_progress=True)
+	)
+
+
+def is_key_result_complete(kr, actions, latest_values=None) -> bool:
+	latest_values = latest_values or {}
+	return (
+		kr.status not in {"Blocked", "At Risk"}
+		and
+		flt(kr.target_progress) == 100
+		and (kr.action_item_count or 0) == len(actions)
+		and (
+			all(
+				is_action_complete(action, kr, latest_values.get(action.name, action.current_value))
+				for action in actions
+			)
+			if actions
+			else metric_target_met(kr, kr.current_value)
+		)
+	)
+
+
+def get_latest_submitted_checkin_values(action_names):
+	if not action_names:
+		return {}
+	return {
+		row.action_item: row.current_value
+		for row in frappe.db.sql(
+			"""
+			select ci.action_item, ci.current_value
+			from `tabOKR Check In` ci
+			where ci.status = 'Submitted'
+			  and ci.action_item in %(actions)s
+			  and not exists (
+				select 1
+				from `tabOKR Check In` newer
+				where newer.status = 'Submitted'
+				  and newer.action_item = ci.action_item
+				  and (
+					newer.checkin_date > ci.checkin_date
+					or (newer.checkin_date = ci.checkin_date and newer.creation > ci.creation)
+				  )
+			  )
+			""",
+			{"actions": tuple(action_names)},
+			as_dict=True,
+		)
+	}
+
+
+def verify_objective_completion(objectives) -> None:
+	candidates = [obj for obj in objectives if obj.status != "Draft" and flt(obj.progress) == 100]
+	if not candidates:
+		return
+	key_results = get_key_results([obj.name for obj in candidates], limit=0)
+	kr_by_name = {kr.name: kr for kr in key_results}
+	actions = get_action_items(list(kr_by_name), limit=0)
+	latest_values = get_latest_submitted_checkin_values([action.name for action in actions])
+
+	actions_by_kr = {}
+	for action in actions:
+		actions_by_kr.setdefault(action.parent_key_result, []).append(action)
+
+	incomplete = {
+		kr.objective
+		for kr in key_results
+		if not is_key_result_complete(kr, actions_by_kr.get(kr.name, []), latest_values)
+	}
+	for obj in candidates:
+		obj["completion_verified"] = bool(
+			any(kr.objective == obj.name for kr in key_results)
+			and obj.name not in incomplete
+		)
 
 
 @frappe.whitelist()
@@ -446,7 +555,7 @@ def add_user_full_names(rows: list, source_field: str, target_field: str) -> lis
 	return rows
 
 
-def get_key_results(objective_names: list[str]) -> list:
+def get_key_results(objective_names: list[str], *, limit: int = 300) -> list:
 	if not objective_names:
 		return []
 	rows = frappe.get_all(
@@ -475,12 +584,12 @@ def get_key_results(objective_names: list[str]) -> list:
 			"end_date",
 		],
 		order_by="priority desc, modified desc",
-		limit_page_length=300,
+		limit_page_length=limit,
 	)
 	return add_user_full_names(rows, "assignee", "assignee_full_name")
 
 
-def get_action_items(kr_names: list[str]) -> list:
+def get_action_items(kr_names: list[str], *, limit: int = 800) -> list:
 	if not kr_names:
 		return []
 	rows = frappe.get_all(
@@ -505,7 +614,7 @@ def get_action_items(kr_names: list[str]) -> list:
 			"attachment",
 		],
 		order_by="due_date asc, modified desc",
-		limit_page_length=800,
+		limit_page_length=limit,
 	)
 	for row in rows:
 		if row.get("status") == "Archived":

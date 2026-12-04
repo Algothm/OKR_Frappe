@@ -289,31 +289,27 @@ def get_logged_in_employee(required: bool = True) -> str | None:
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
 def get_assigned_action_items(doctype, txt, searchfield, start, page_len, filters):
-	user = frappe.session.user
-	employees = get_logged_in_employees(required=False)
-	roles = frappe.get_roles(user)
-	has_broad_access = user == "Administrator" or "OKR Admin" in roles or "System Manager" in roles
+	scope = get_hierarchy_visibility_scope()
 	params = {
 		"txt": f"%{txt}%",
 		"start": start,
 		"page_len": page_len,
 	}
-	if has_broad_access:
+	if scope["read_all"]:
 		assignment_condition = ""
 	else:
-		conds = ["ai.owner_user = %(user)s", "ai.owner = %(user)s", "ai.assigned_to = %(user)s"]
-		params["user"] = user
-		if employees:
-			conds.append("ai.assigned_to in %(employees)s")
-			params["employees"] = tuple(sorted(employees))
-		assignment_condition = "and (" + " or ".join(conds) + ")"
+		permitted = tuple(sorted(scope["checkin_action_items"]))
+		if not permitted:
+			return []
+		params["permitted"] = permitted
+		assignment_condition = "and ai.name in %(permitted)s"
 	query = (
 		"select ai.name, ai.action_item_title "
 		"from `tabOKR Action Item` ai "
 		"left join `tabOKR Key Result` kr on kr.name = ai.parent_key_result "
 		"left join `tabOKR Plan` plan on plan.name = coalesce(ai.parent_plan, kr.parent_plan) "
 		"where ai.status in ('Open', 'In Progress', 'On Hold', 'Done', 'Blocked', 'Archived') "
-		"  and (plan.status in ('Active', 'Draft') or plan.name is null) " + assignment_condition + " "
+		"  and (plan.status = 'Active' or plan.name is null) " + assignment_condition + " "
 		"  and (ai.name like %(txt)s or ai.action_item_title like %(txt)s) "
 		"order by ai.modified desc "
 		"limit %(start)s, %(page_len)s"
