@@ -228,7 +228,12 @@ def get_workspace_data(
 
 
 def metric_with_current_value(metric, current_value):
-	values = metric.as_dict() if hasattr(metric, "as_dict") else dict(vars(metric))
+	if isinstance(metric, dict):
+		values = dict(metric)
+	elif callable(getattr(metric, "as_dict", None)):
+		values = metric.as_dict()
+	else:
+		values = dict(vars(metric))
 	values["current_value"] = current_value
 	return frappe._dict(values)
 
@@ -272,7 +277,7 @@ def is_key_result_complete(kr, actions, latest_values=None) -> bool:
 		kr.target_value,
 		kr.metric_direction or "Increase",
 		kr.metric_type,
-	) >= 100 and metric_target_met(kr, kr.current_value)
+	) >= 100
 
 
 def get_latest_submitted_checkin_values(action_names):

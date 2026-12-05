@@ -13,6 +13,66 @@ from okr_management.okr_management.page.okr_workspace import okr_workspace
 
 
 class TestThreeOKRFixes(TestCase):
+    def test_current_value_override_copies_frappe_dict(self):
+        row = frappe._dict(name="ACTION-1", current_value=10, target_value=20)
+        measured = okr_workspace.metric_with_current_value(row, 20)
+        self.assertEqual(row.current_value, 10)
+        self.assertEqual(measured.current_value, 20)
+
+    def test_workspace_uses_copied_visible_rows_and_hides_pending_details(self):
+        objective = frappe._dict(
+            name="OBJ-VISIBLE", parent_plan="PLAN-1", status="Active", progress=0,
+            owner_user="owner@example.com", owner="owner@example.com",
+        )
+        kr = frappe._dict(
+            name="KR-VISIBLE", objective=objective.name, parent_plan="PLAN-1", status="Active",
+            target_progress=100, metric_type="Number", metric_direction="Increase",
+            baseline_value=0, target_value=100, current_value=100, action_item_count=2,
+            lock_measurement_fields_for_action_item_assignees=0,
+        )
+        visible = frappe._dict(
+            name="ACTION-VISIBLE", parent_key_result=kr.name, parent_plan="PLAN-1",
+            status="Done", progress=100, metric_type="Number", metric_direction="Increase",
+            baseline_value=0, target_value=100, current_value=100, owner_user="owner@example.com",
+        )
+        hidden = frappe._dict(
+            name="ACTION-HIDDEN", parent_key_result=kr.name, parent_plan="PLAN-1",
+            status="In Progress", progress=99, metric_type="Number", metric_direction="Increase",
+            baseline_value=0, target_value=100, current_value=99, owner_user="hidden@example.com",
+        )
+        scope = {
+            "read_all": False, "visible_objectives": {objective.name}, "visible_key_results": {kr.name},
+            "visible_action_items": {visible.name}, "checkin_action_items": {visible.name},
+            "full_plan_names": set(), "owned_objectives": set(), "owned_key_results": set(),
+            "direct_action_items": set(),
+        }
+        with (
+            patch.object(okr_workspace, "get_workspace_plan_names", return_value=["PLAN-1"]),
+            patch.object(okr_workspace, "get_hierarchy_visibility_scope", return_value=scope),
+            patch.object(okr_workspace, "get_key_results", return_value=[kr]),
+            patch.object(okr_workspace, "get_action_items", side_effect=[[visible, hidden], [visible]]),
+            patch.object(okr_workspace, "get_latest_submitted_checkin_values", return_value={}),
+            patch.object(okr_workspace, "get_checkin_history", return_value={}),
+            patch.object(okr_workspace, "get_active_plan_names", return_value=["PLAN-1"]),
+            patch.object(okr_workspace, "add_period_labels"),
+            patch.object(frappe, "get_all", side_effect=[[objective], [], ["PLAN-1"]]),
+        ):
+            response = okr_workspace.get_workspace_data(owner="team")
+        returned_actions = response["objectives"][0]["key_results"][0]["action_items"]
+        self.assertEqual([row.name for row in returned_actions], [visible.name])
+        self.assertNotIn(hidden.name, repr(response))
+        self.assertFalse(response["objectives"][0]["key_results"][0]["completion_verified"])
+        self.assertEqual(visible.current_value, 100)
+
+    def test_percentage_key_result_without_actions_uses_shared_progress(self):
+        for current, expected in ((80, True), (79, False)):
+            kr = SimpleNamespace(
+                name=f"KR-{current}", status="Active", target_progress=current / 80 * 100,
+                action_item_count=0, metric_type="Percentage", metric_direction="Increase",
+                baseline_value=0, target_value=80, current_value=current,
+            )
+            self.assertEqual(okr_workspace.is_key_result_complete(kr, []), expected)
+
     def test_route_guard_preserves_non_okr_and_authorized_navigation(self):
         source = (Path(__file__).parent / "public" / "js" / "okr_management.js").read_text()
         guard_start = source.index("(() => {", source.index("// Keep the Desk logo"))
