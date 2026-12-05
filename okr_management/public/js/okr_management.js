@@ -1,3 +1,16 @@
+(() => {
+	const workspace_cache_version = "20261204-1";
+
+	try {
+		if (window.localStorage?.getItem("_okr_workspace_cache_version") !== workspace_cache_version) {
+			window.localStorage?.removeItem("_page:okr-workspace");
+			window.localStorage?.setItem("_okr_workspace_cache_version", workspace_cache_version);
+		}
+	} catch (error) {
+		// Ignore unavailable localStorage.
+	}
+})();
+
 frappe.listview_settings["OKR Objective"] = {
 	onload(listview) {
 		$(listview.page.wrapper).addClass("okr-objective-list");
@@ -289,21 +302,6 @@ window.okr_management.preview_attachment = function (file_url, is_external_link 
 };
 
 (() => {
-	// Keep permitted OKR DocTypes in Frappe's native route registry.
-	const native_okr_routes = {
-		// Backward-compatible aliases for bookmarks/history created by old workspace titles.
-		"plan": "OKR Plan",
-		"okr-planning": "OKR Plan",
-		"okr-plan": "OKR Plan",
-		"okr-objective": "OKR Objective",
-		"okr-key-result": "OKR Key Result",
-		"okr-action-item": "OKR Action Item",
-		"okr-check-in": "OKR Check In",
-	};
-	Object.entries(native_okr_routes).forEach(([route, doctype]) => {
-		frappe.router.routes[route] = { doctype };
-	});
-
 	function escape_html(value) {
 		return frappe.utils.escape_html(String(value ?? "—"));
 	}
@@ -393,67 +391,6 @@ window.okr_management.preview_attachment = function (file_url, is_external_link 
 	}
 })();
 
-(() => {
-	const OKR_DOCTYPES = new Set([
-		"OKR Plan",
-		"OKR Objective",
-		"OKR Key Result",
-		"OKR Action Item",
-		"OKR Check In",
-	]);
-
-	function is_okr_route() {
-		const route = frappe.get_route ? frappe.get_route() || [] : [];
-		const path = window.location.pathname.replace(/\/$/, "");
-		return (
-			(["Form", "List"].includes(route[0]) && OKR_DOCTYPES.has(route[1])) ||
-			["/app/okr-workspace", "/app/admin-workspace", "/app/okr-admin-workspace"].includes(
-				path
-			)
-		);
-	}
-
-	function refresh_okr_breadcrumbs() {
-		// Desk can run after_ajax callbacks before the first route is parsed.
-		// breadcrumbs.update() calls get_route_str(), which expects an array.
-		if (!Array.isArray(frappe.router?.current_route)) return;
-		if (!is_okr_route() || !frappe.breadcrumbs?.update) return;
-		frappe.breadcrumbs.update();
-	}
-
-	function install_okr_breadcrumb_override() {
-		if (!frappe.breadcrumbs?.set_workspace_breadcrumb) return false;
-		if (frappe.breadcrumbs._okr_direct_breadcrumbs) return true;
-
-		const original = frappe.breadcrumbs.set_workspace_breadcrumb.bind(frappe.breadcrumbs);
-		frappe.breadcrumbs.set_workspace_breadcrumb = function (breadcrumbs) {
-			if (
-				breadcrumbs?.module === "OKR Management" ||
-				OKR_DOCTYPES.has(breadcrumbs?.doctype)
-			) {
-				return;
-			}
-			return original(breadcrumbs);
-		};
-		frappe.breadcrumbs._okr_direct_breadcrumbs = true;
-
-		$(document).on("page-change route-change", () => {
-			setTimeout(refresh_okr_breadcrumbs, 0);
-			setTimeout(refresh_okr_breadcrumbs, 100);
-		});
-		frappe.after_ajax(refresh_okr_breadcrumbs);
-		setTimeout(refresh_okr_breadcrumbs, 0);
-		setTimeout(refresh_okr_breadcrumbs, 100);
-		return true;
-	}
-
-	if (!install_okr_breadcrumb_override()) {
-		const installer = setInterval(() => {
-			if (install_okr_breadcrumb_override()) clearInterval(installer);
-		}, 50);
-	}
-})();
-
 // Keep Connections closed by default on every OKR form.
 (() => {
 	const OKR_DOCTYPES = new Set([
@@ -534,59 +471,4 @@ window.okr_management.preview_attachment = function (file_url, is_external_link 
 			}
 		}
 	});
-})();
-// Respect custom workspace sidebar route mappings from get_workspace_sidebar_items.
-(() => {
-	function patch_workspace_sidebar_routes() {
-		if (!frappe.views?.Workspace?.prototype?.sidebar_item_container) return false;
-		if (frappe.views.Workspace.prototype._okr_route_patched) return true;
-
-		const original_sidebar_item_container =
-			frappe.views.Workspace.prototype.sidebar_item_container;
-
-		frappe.views.Workspace.prototype.sidebar_item_container = function (item) {
-			const $item = original_sidebar_item_container.call(this, item);
-			if (item && item.route) {
-				const href = item.route.startsWith("/") ? item.route : `/app/${item.route}`;
-				$item.find("> .desk-sidebar-item > .item-anchor").attr("href", href);
-			}
-			return $item;
-		};
-
-		frappe.views.Workspace.prototype._okr_route_patched = true;
-		return true;
-	}
-
-	function sync_rendered_sidebar_routes() {
-		if (!frappe.workspace?.all_pages) return;
-		const route_lookup = {};
-		for (const page of frappe.workspace.all_pages) {
-			if (page && page.title && page.route) {
-				route_lookup[page.title] = page.route.startsWith("/")
-					? page.route
-					: `/app/${page.route}`;
-			}
-		}
-		document.querySelectorAll(".sidebar-item-container[item-name]").forEach((el) => {
-			const name = el.getAttribute("item-name");
-			const target_href = route_lookup[name];
-			if (target_href) {
-				const anchor = el.querySelector(":scope > .desk-sidebar-item > a.item-anchor");
-				if (anchor && anchor.getAttribute("href") !== target_href) {
-					anchor.setAttribute("href", target_href);
-				}
-			}
-		});
-	}
-
-	if (!patch_workspace_sidebar_routes()) {
-		const timer = setInterval(() => {
-			if (patch_workspace_sidebar_routes()) clearInterval(timer);
-		}, 50);
-	}
-
-	$(document).on("page-change route-change", () => {
-		setTimeout(sync_rendered_sidebar_routes, 50);
-	});
-	frappe.after_ajax && frappe.after_ajax(sync_rendered_sidebar_routes);
 })();

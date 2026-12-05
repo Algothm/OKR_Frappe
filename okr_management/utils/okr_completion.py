@@ -87,14 +87,30 @@ def get_latest_submitted_checkin_values(action_names):
 	}
 
 
-def verify_objective_completion(objectives, get_key_results, get_action_items) -> None:
+def verify_objective_completion(
+	objectives,
+	get_key_results,
+	get_action_items,
+	*,
+	key_results=None,
+	action_items=None,
+	latest_values=None,
+) -> None:
 	candidates = [obj for obj in objectives if obj.status != "Draft" and flt(obj.progress) == 100]
 	if not candidates:
 		return
-	key_results = get_key_results([obj.name for obj in candidates], limit=0)
+	if key_results is None:
+		key_results = get_key_results([obj.name for obj in candidates], limit=0)
+	else:
+		candidate_names = {obj.name for obj in candidates}
+		key_results = [kr for kr in key_results if kr.objective in candidate_names]
 	kr_by_name = {kr.name: kr for kr in key_results}
-	actions = get_action_items(list(kr_by_name), limit=0)
-	latest_values = get_latest_submitted_checkin_values([action.name for action in actions])
+	if action_items is None:
+		actions = get_action_items(list(kr_by_name), limit=0)
+	else:
+		actions = [action for action in action_items if action.parent_key_result in kr_by_name]
+	if latest_values is None:
+		latest_values = get_latest_submitted_checkin_values([action.name for action in actions])
 	actions_by_kr = {}
 	for action in actions:
 		actions_by_kr.setdefault(action.parent_key_result, []).append(action)

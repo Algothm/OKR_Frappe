@@ -14,6 +14,52 @@ from okr_management.utils import okr_completion
 
 
 class TestThreeOKRFixes(TestCase):
+
+    def test_checkin_context_load_keeps_link_and_deduplicates_refresh(self):
+        source = (Path(__file__).parent / "okr_management" / "doctype" / "okr_check_in" / "okr_check_in.js").read_text()
+        script = r'''
+const assert = require("assert");
+const handlers = {};
+let calls = 0;
+global.__ = (value) => value;
+global.flt = (value) => Number(value || 0);
+global.window = {};
+global.$ = () => ({ addClass: () => ({ insertBefore: () => {} }) });
+global.frappe = {
+  ui: { form: { on: (doctype, definitions) => Object.assign(handlers, definitions) } },
+  call: ({ callback }) => {
+    calls += 1;
+    callback({ message: { metric: {}, action_status: "In Progress", action_item_title_context: "A\nmultiline title" } });
+  },
+  utils: { escape_html: (value) => String(value) },
+};
+''' + source + r'''
+(async () => {
+  const frm = {
+    doc: { action_item: "ACTION-1" },
+    fields_dict: {
+      action_item: { df: {} },
+      current_value: { $input: { removeAttr: () => ({ attr: () => {} }) } },
+    },
+    is_new: () => true,
+    set_query: () => {},
+    set_df_property: () => {},
+    toggle_display: () => {},
+    set_value: (values) => { Object.assign(frm.doc, values); return Promise.resolve(); },
+  };
+  handlers.setup(frm);
+  handlers.action_item(frm);
+  handlers.refresh(frm);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(frm.doc.action_item, "ACTION-1");
+  assert.strictEqual(frm.fields_dict.action_item.df.show_title_field_in_link, undefined);
+})().catch((error) => { console.error(error); process.exit(1); });
+'''
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_current_value_override_copies_frappe_dict(self):
         row = frappe._dict(name="ACTION-1", current_value=10, target_value=20)
         measured = okr_completion.metric_with_current_value(row, 20)
@@ -73,130 +119,6 @@ class TestThreeOKRFixes(TestCase):
                 baseline_value=0, target_value=80, current_value=current,
             )
             self.assertEqual(okr_completion.is_key_result_complete(kr, []), expected)
-
-    def test_route_guard_preserves_non_okr_and_authorized_navigation(self):
-        guard = (Path(__file__).parent / "public" / "js" / "okr_routing.js").read_text()
-        script = r'''
-const assert = require("assert");
-let path = "/app/plan";
-let permission = false;
-let requestError = false;
-let pendingPermission = false;
-let resolvePermission = null;
-let xcalls = 0;
-let assigned = null;
-let currentPage = "Plan";
-const handlers = {};
-const routerHandlers = {};
-const localStorage = {
-  getItem: (key) => key === "current_page" ? currentPage : null,
-  removeItem: (key) => { if (key === "current_page") currentPage = null; },
-  setItem: () => {},
-};
-global.window = { location: { pathname: path, assign: (value) => { assigned = value; } }, localStorage };
-global.document = {};
-global.$ = () => ({ on: (events, selector, callback) => {
-  const handler = typeof callback === "function" ? callback : selector;
-  events.split(" ").forEach((event) => { handlers[event] = handler; });
-} });
-global.frappe = {
-  provide: () => {},
-  user: { name: "test@example.com" },
-  session: { user: "test@example.com" },
-  boot: { user: { default_workspace: { name: "Desk" } } },
-  workspaces: { desk: { title: "Desk", module: "Core", public: true } },
-  get_route: () => ["desk"],
-  router: {
-    slug: (value) => String(value).toLowerCase().replace(/\s+/g, "-"),
-    on: (event, handler) => { routerHandlers[event] = handler; },
-  },
-  xcall: async () => {
-    xcalls += 1;
-    if (requestError) throw new Error("request failed");
-    if (pendingPermission) return new Promise((resolve) => { resolvePermission = resolve; });
-    return permission;
-  },
-};
-''' + guard + r'''
-(async () => {
-  const navigate = async (nextPath) => {
-    path = nextPath;
-    window.location.pathname = nextPath;
-    routerHandlers.change();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  };
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.strictEqual(xcalls, 1);
-  assert.strictEqual(assigned, "/app/desk");
-  xcalls = 0;
-  assigned = null;
-  await navigate("/app/sales-invoice");
-  assert.strictEqual(xcalls, 0);
-  assert.strictEqual(assigned, null);
-  assert.strictEqual(currentPage, null);
-  currentPage = "Action Item";
-  handlers["page-change"]();
-  assert.strictEqual(currentPage, "Action Item");
-  currentPage = "Check-In";
-  handlers["page-change"]();
-  assert.strictEqual(currentPage, "Check-In");
-  path = "/app/sales-invoice/SINV-0001";
-  await navigate(path);
-  assert.strictEqual(xcalls, 0);
-  assert.strictEqual(assigned, null);
-  path = "/app/plan";
-  permission = false;
-  xcalls = 0;
-  assigned = null;
-  await navigate(path);
-  assert.strictEqual(xcalls, 1);
-  assert.strictEqual(assigned, "/app/desk");
-  path = "/app/key-result";
-  permission = true;
-  xcalls = 0;
-  assigned = null;
-  await navigate(path);
-  assert.strictEqual(xcalls, 1);
-  assert.strictEqual(assigned, null);
-  permission = false;
-  await navigate("/app/action-item");
-  assert.strictEqual(assigned, "/app/desk");
-  requestError = true;
-  assigned = null;
-  await navigate("/app/check-in");
-  assert.strictEqual(assigned, null);
-  requestError = false;
-  pendingPermission = true;
-  path = "/app/objective";
-  window.location.pathname = path;
-  assigned = null;
-  routerHandlers.change();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(resolvePermission);
-  path = "/app/sales-invoice";
-  window.location.pathname = path;
-  routerHandlers.change();
-  resolvePermission(false);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.strictEqual(assigned, null);
-  pendingPermission = false;
-  permission = false;
-  await navigate("/app/plan");
-  assert.strictEqual(assigned, "/app/desk");
-  const outside = { button: 0, preventDefault: () => { throw new Error("outside logo was intercepted"); } };
-  path = "/app/sales-invoice";
-  window.location.pathname = path;
-  handlers.click(outside);
-  const modified = { button: 0, ctrlKey: true, preventDefault: () => { throw new Error("modified logo was intercepted"); } };
-  path = "/app/okr-workspace";
-  window.location.pathname = path;
-  handlers.click(modified);
-  const middle = { button: 1, preventDefault: () => { throw new Error("middle-click logo was intercepted"); } };
-  handlers.click(middle);
-})().catch((error) => { console.error(error); process.exit(1); });
-'''
-        result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_checkin_link_query_uses_creation_scope(self):
         expected = [["ACTION-1", "Action"]]

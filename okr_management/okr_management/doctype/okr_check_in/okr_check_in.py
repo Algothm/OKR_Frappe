@@ -3,7 +3,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import date_diff, flt, formatdate, getdate, nowdate
+from frappe.utils import flt, formatdate, getdate, nowdate
 
 from okr_management.hierarchy_visibility import get_hierarchy_visibility_scope
 from okr_management.permissions import is_okr_admin
@@ -117,12 +117,10 @@ class OKRCheckIn(Document):
 		)
 
 		start_date, end_date = (None, None)
-		day_count = 0
 		if plan:
 			from okr_management.okr_management.doctype.okr_plan.okr_plan import get_plan_timeline
 
 			start_date, end_date = get_plan_timeline(plan)
-			day_count = date_diff(end_date, start_date) + 1
 
 		self.key_result = key_result.name
 		self.objective = objective.name

@@ -133,8 +133,6 @@ class TestOKRPlanPhase1(FrappeTestCase):
         self.assertNotIn(plan.name, activate_due_plans(nowdate()))
 
     def test_draft_plan_disables_checkins_server_side(self):
-        from okr_management.okr_management.doctype.okr_check_in.okr_check_in import OKRCheckIn
-
         plan = self.make_plan(planned_activation_date=add_days(nowdate(), 1))
         action = frappe._dict(parent_plan=plan.name, parent_key_result=None)
         checkin = frappe.new_doc("OKR Check In")

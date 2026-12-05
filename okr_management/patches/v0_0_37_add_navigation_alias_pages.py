@@ -38,10 +38,3 @@ def execute() -> None:
             role.db_insert()
 
     frappe.clear_cache()
-    for user in (
-        "Administrator",
-        "utsav@algothm.com",
-        "acc2@ajantabottle.com",
-        "prince@algothm.com",
-    ):
-        frappe.cache.delete_value("has_role:Page", user=user)

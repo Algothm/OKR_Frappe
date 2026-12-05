@@ -160,10 +160,11 @@ def get_workspace_data(
 	add_user_full_names(objectives, "owner", "creator_full_name")
 
 	objective_names = [row.name for row in objectives]
-	key_results = get_key_results(objective_names)
+	all_key_results = get_key_results(objective_names)
+	key_results = all_key_results
 	if not scope["read_all"]:
 		key_results = [row for row in key_results if row.name in scope["visible_key_results"]]
-	all_action_items = get_action_items([row.name for row in key_results], limit=0)
+	all_action_items = get_action_items([row.name for row in all_key_results], limit=0)
 	latest_values = get_latest_submitted_checkin_values([row.name for row in all_action_items])
 	action_items = get_action_items([row.name for row in key_results])
 	if not scope["read_all"]:
@@ -229,7 +230,14 @@ def get_workspace_data(
 		):
 			hierarchy.append(objective)
 
-	verify_objective_completion(hierarchy, get_key_results, get_action_items)
+	verify_objective_completion(
+		hierarchy,
+		get_key_results,
+		get_action_items,
+		key_results=all_key_results,
+		action_items=all_action_items,
+		latest_values=latest_values,
+	)
 	return base_response(hierarchy, year, plan, level, owner)
 
 
