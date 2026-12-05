@@ -9,6 +9,12 @@ from frappe.utils import flt, getdate, nowdate, today
 from okr_management.hierarchy_visibility import get_hierarchy_visibility_scope
 from okr_management.permissions import is_okr_user
 from okr_management.utils.okr_calculations import calculate_action_item_progress, calculate_metric_progress
+from okr_management.utils.okr_completion import (
+	get_latest_submitted_checkin_values,
+	is_action_complete,
+	is_key_result_complete,
+	verify_objective_completion,
+)
 from okr_management.utils.periods import add_period_labels
 
 
@@ -154,9 +160,12 @@ def get_workspace_data(
 	add_user_full_names(objectives, "owner", "creator_full_name")
 
 	objective_names = [row.name for row in objectives]
-	key_results = get_key_results(objective_names)
+	all_key_results = get_key_results(objective_names)
+	key_results = all_key_results
 	if not scope["read_all"]:
 		key_results = [row for row in key_results if row.name in scope["visible_key_results"]]
+	all_action_items = get_action_items([row.name for row in all_key_results], limit=0)
+	latest_values = get_latest_submitted_checkin_values([row.name for row in all_action_items])
 	action_items = get_action_items([row.name for row in key_results])
 	if not scope["read_all"]:
 		action_items = [row for row in action_items if row.name in scope["visible_action_items"]]
@@ -165,9 +174,17 @@ def get_workspace_data(
 	active_plan_names = set(get_active_plan_names())
 
 	kr_config_by_name = {row.name: row for row in key_results}
+	all_actions_by_kr = {}
+	for action in all_action_items:
+		all_actions_by_kr.setdefault(action.parent_key_result, []).append(action)
 	actions_by_kr = {}
 	for action in action_items:
 		action["history"] = histories.get(action.name, [])
+		action["completion_verified"] = is_action_complete(
+			action,
+			kr_config_by_name[action.parent_key_result],
+			latest_values.get(action.name, action.current_value),
+		)
 		action["has_today_checkin"] = any(
 			str(item.get("checkin_date")) == nowdate() for item in action["history"]
 		)
@@ -196,6 +213,9 @@ def get_workspace_data(
 			if item.status in ("Completed", "Closed") or flt(item.progress or 0) >= 100
 		)
 		kr["total_action_items"] = len(kr["action_items"])
+		kr["completion_verified"] = is_key_result_complete(
+			kr, all_actions_by_kr.get(kr.name, []), latest_values
+		)
 		kr["total_checkins"] = sum(len(item["history"]) for item in kr["action_items"])
 		krs_by_objective.setdefault(kr.objective, []).append(kr)
 
@@ -210,6 +230,14 @@ def get_workspace_data(
 		):
 			hierarchy.append(objective)
 
+	verify_objective_completion(
+		hierarchy,
+		get_key_results,
+		get_action_items,
+		key_results=all_key_results,
+		action_items=all_action_items,
+		latest_values=latest_values,
+	)
 	return base_response(hierarchy, year, plan, level, owner)
 
 
@@ -446,7 +474,7 @@ def add_user_full_names(rows: list, source_field: str, target_field: str) -> lis
 	return rows
 
 
-def get_key_results(objective_names: list[str]) -> list:
+def get_key_results(objective_names: list[str], *, limit: int = 300) -> list:
 	if not objective_names:
 		return []
 	rows = frappe.get_all(
@@ -475,12 +503,12 @@ def get_key_results(objective_names: list[str]) -> list:
 			"end_date",
 		],
 		order_by="priority desc, modified desc",
-		limit_page_length=300,
+		limit_page_length=limit,
 	)
 	return add_user_full_names(rows, "assignee", "assignee_full_name")
 
 
-def get_action_items(kr_names: list[str]) -> list:
+def get_action_items(kr_names: list[str], *, limit: int = 800) -> list:
 	if not kr_names:
 		return []
 	rows = frappe.get_all(
@@ -505,7 +533,7 @@ def get_action_items(kr_names: list[str]) -> list:
 			"attachment",
 		],
 		order_by="due_date asc, modified desc",
-		limit_page_length=800,
+		limit_page_length=limit,
 	)
 	for row in rows:
 		if row.get("status") == "Archived":

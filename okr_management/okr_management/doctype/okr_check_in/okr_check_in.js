@@ -1,7 +1,5 @@
 frappe.ui.form.on('OKR Check In', {
     setup(frm) {
-        const action_item_meta = frappe.get_meta('OKR Action Item');
-        if (action_item_meta) action_item_meta.show_title_field_in_link = 1;
         frm.set_query('action_item', () => ({
             query: 'okr_management.okr_management.doctype.okr_check_in.okr_check_in.get_assigned_action_items'
         }));
@@ -14,7 +12,7 @@ frappe.ui.form.on('OKR Check In', {
     refresh(frm) {
         configure_form(frm);
         render_context_preview(frm);
-        if (frm.is_new() && frm.doc.action_item) {
+        if (frm.is_new() && frm.doc.action_item && !frm._okr_context_loading_for && !frm._okr_context_loaded_for) {
             load_action_item_context(frm);
         }
         if (!frm.is_new() && frm.doc.status === 'Submitted') {
@@ -55,11 +53,6 @@ function configure_form(frm) {
     frm.set_df_property('context_preview_html', 'label', __('Context and Preview'));
     frm.toggle_display('context_preview_html', 1);
 
-    const field = frm.fields_dict.action_item;
-    if (field) {
-        field.df.show_title_field_in_link = 1;
-    }
-
     if (window.okr_management && window.okr_management.ui && window.okr_management.ui.apply_context_panel_style) {
         window.okr_management.ui.apply_context_panel_style(frm);
     }
@@ -80,16 +73,30 @@ function apply_route_context(frm) {
 
 function load_action_item_context(frm) {
     if (!frm.doc.action_item) {
+        frm._okr_context_loading_for = null;
+        frm._okr_context_loaded_for = null;
         clear_context(frm);
         return;
     }
 
+    const action_item = frm.doc.action_item;
+    if (frm._okr_context_loading_for === action_item || frm._okr_context_loaded_for === action_item) {
+        return;
+    }
+    frm._okr_context_loading_for = action_item;
+
     frappe.call({
         method: 'okr_management.okr_management.doctype.okr_check_in.okr_check_in.get_action_item_context',
-        args: { action_item: frm.doc.action_item },
+        args: { action_item },
         freeze: false,
         callback(r) {
+            if (frm.doc.action_item !== action_item) {
+                if (frm._okr_context_loading_for === action_item) frm._okr_context_loading_for = null;
+                return;
+            }
             const context = r.message || {};
+            frm._okr_context_loading_for = null;
+            frm._okr_context_loaded_for = action_item;
             frm._action_item_context = context;
             frm.okr_metric = context.metric || {};
             configure_metric_value(frm);
@@ -110,7 +117,10 @@ function load_action_item_context(frm) {
             frm.set_value(updates).then(() => {
                 render_context_preview(frm);
             });
-        }
+        },
+        error() {
+            if (frm._okr_context_loading_for === action_item) frm._okr_context_loading_for = null;
+        },
     });
 }
 
@@ -234,5 +244,3 @@ function render_preview_cards(field, cards, empty_message, title) {
         });
     }
 }
-
-

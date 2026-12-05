@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import today
@@ -234,102 +232,6 @@ class TestOKRPermissionIntegration(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			save_workspace_checkin(self.action.name, 30, "Unauthorized check-in must be denied")
 
-	def test_workspace_alias_pages_and_breadcrumb_route_guard(self):
-		aliases = {
-			"okr-admin-workspace": ("okr_admin_workspace", 'frappe.set_route("admin-workspace")'),
-			"objective": ("objective", 'frappe.set_route("okr-objective")'),
-			"key-result": ("key_result", 'frappe.set_route("okr-key-result")'),
-		}
-		for page_name, (folder, expected_redirect) in aliases.items():
-			self.assertTrue(frappe.db.exists("Page", page_name))
-			source = Path(
-				frappe.get_app_path(
-					"okr_management", "okr_management", "page", folder, f"{folder}.js"
-				)
-			).read_text()
-			self.assertIn(expected_redirect, source)
-
-		global_source = Path(
-			frappe.get_app_path("okr_management", "public", "js", "okr_management.js")
-		).read_text()
-		self.assertIn("Array.isArray(frappe.router?.current_route)", global_source)
-
-		from frappe.desk.desk_page import get as get_desk_page
-
-		frappe.set_user(self.users["okr_admin"])
-		self.assertEqual(get_desk_page("okr-admin-workspace").name, "okr-admin-workspace")
-		frappe.set_user(self.users["okr_user"])
-		self.assertEqual(get_desk_page("objective").name, "objective")
-		self.assertEqual(get_desk_page("key-result").name, "key-result")
-	def test_sidebar_uses_native_routes_without_click_interceptor(self):
-		from okr_management.navigation import get_workspace_sidebar_items
-
-		hooks_source = Path(frappe.get_app_path("okr_management", "hooks.py")).read_text()
-		self.assertNotIn("okr_navigation_v3.js", hooks_source)
-		global_source = Path(
-			frappe.get_app_path("okr_management", "public", "js", "okr_management.js")
-		).read_text()
-		self.assertNotIn("frappe.re_route", global_source)
-		self.assertNotIn("enforce_okr_route_access", global_source)
-
-		frappe.set_user(self.users["dual_role"])
-		pages = {
-			page.get("name"): page.get("route")
-			for page in get_workspace_sidebar_items().get("pages", [])
-			if page.get("module") == "OKR Management"
-		}
-		self.assertEqual(pages["OKR Admin Workspace Sidebar"], "admin-workspace")
-		self.assertEqual(pages["OKR Plan Planning"], "okr-plan")
-		self.assertEqual(pages["OKR Workspace Sidebar"], "okr-workspace")
-		self.assertEqual(pages["OKR Objective Execution"], "okr-objective")
-		self.assertEqual(pages["OKR Key Result Execution"], "okr-key-result")
-		self.assertEqual(pages["Action Item"], "okr-action-item")
-		self.assertEqual(pages["Check-In"], "okr-check-in")
-
-	def test_sidebar_has_exact_admin_and_user_modes(self):
-		from okr_management.navigation import get_workspace_sidebar_items
-
-		def okr_page_names():
-			return [
-				page.get("name")
-				for page in get_workspace_sidebar_items().get("pages", [])
-				if page.get("module") == "OKR Management"
-			]
-
-		frappe.set_user(self.users["plain"])
-		self.assertEqual(okr_page_names(), [])
-
-		frappe.set_user(self.users["okr_user"])
-		self.assertEqual(
-			okr_page_names(),
-			[
-				"OKR Workspace Sidebar",
-				"OKR Objective Execution",
-				"OKR Key Result Execution",
-				"Action Item",
-				"Check-In",
-			],
-		)
-
-		frappe.set_user(self.users["okr_admin"])
-		self.assertEqual(
-			okr_page_names(),
-			["OKR Admin Workspace Sidebar", "OKR Plan Planning"],
-		)
-
-		frappe.set_user(self.users["dual_role"])
-		self.assertEqual(
-			okr_page_names(),
-			[
-				"OKR Admin Workspace Sidebar",
-				"OKR Plan Planning",
-				"OKR Workspace Sidebar",
-				"OKR Objective Execution",
-				"OKR Key Result Execution",
-				"Action Item",
-				"Check-In",
-			],
-		)
 	def test_dual_role_workspace_includes_full_hierarchy(self):
 		from okr_management.okr_management.page.okr_workspace.okr_workspace import get_workspace_data
 

@@ -6,7 +6,6 @@ from frappe.utils import add_days, flt, getdate, today
 
 from okr_management.okr_management.page.okr_workspace.okr_workspace import (
 	get_action_items,
-	get_workspace_data,
 	save_action_measurement,
 	save_workspace_checkin,
 )
