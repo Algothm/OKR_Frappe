@@ -10,12 +10,13 @@ import frappe
 
 from okr_management.okr_management.doctype.okr_check_in import okr_check_in
 from okr_management.okr_management.page.okr_workspace import okr_workspace
+from okr_management.utils import okr_completion
 
 
 class TestThreeOKRFixes(TestCase):
     def test_current_value_override_copies_frappe_dict(self):
         row = frappe._dict(name="ACTION-1", current_value=10, target_value=20)
-        measured = okr_workspace.metric_with_current_value(row, 20)
+        measured = okr_completion.metric_with_current_value(row, 20)
         self.assertEqual(row.current_value, 10)
         self.assertEqual(measured.current_value, 20)
 
@@ -71,13 +72,10 @@ class TestThreeOKRFixes(TestCase):
                 action_item_count=0, metric_type="Percentage", metric_direction="Increase",
                 baseline_value=0, target_value=80, current_value=current,
             )
-            self.assertEqual(okr_workspace.is_key_result_complete(kr, []), expected)
+            self.assertEqual(okr_completion.is_key_result_complete(kr, []), expected)
 
     def test_route_guard_preserves_non_okr_and_authorized_navigation(self):
-        source = (Path(__file__).parent / "public" / "js" / "okr_management.js").read_text()
-        guard_start = source.index("(() => {", source.index("// Keep the Desk logo"))
-        guard_end = source.index("\nfrappe.listview_settings", guard_start)
-        guard = source[guard_start:guard_end]
+        guard = (Path(__file__).parent / "public" / "js" / "okr_routing.js").read_text()
         script = r'''
 const assert = require("assert");
 let path = "/app/sales-invoice";
@@ -87,9 +85,13 @@ let pendingPermission = false;
 let resolvePermission = null;
 let xcalls = 0;
 let assigned = null;
+let currentPage = "Plan";
 const handlers = {};
-const localStorage = { getItem: () => null, removeItem: () => {}, setItem: () => {} };
-function clear_okr_home_selection() {}
+const localStorage = {
+  getItem: (key) => key === "current_page" ? currentPage : null,
+  removeItem: (key) => { if (key === "current_page") currentPage = null; },
+  setItem: () => {},
+};
 global.window = { location: { pathname: path, assign: (value) => { assigned = value; } }, localStorage };
 global.document = {};
 global.$ = () => ({ on: (events, selector, callback) => {
@@ -97,6 +99,7 @@ global.$ = () => ({ on: (events, selector, callback) => {
   events.split(" ").forEach((event) => { handlers[event] = handler; });
 } });
 global.frappe = {
+  provide: () => {},
   user: { name: "test@example.com" },
   session: { user: "test@example.com" },
   boot: { user: { default_workspace: { name: "Desk" } } },
@@ -123,6 +126,13 @@ global.frappe = {
   await navigate("/app/sales-invoice");
   assert.strictEqual(xcalls, 0);
   assert.strictEqual(assigned, null);
+  assert.strictEqual(currentPage, null);
+  currentPage = "Action Item";
+  handlers["page-change"]();
+  assert.strictEqual(currentPage, "Action Item");
+  currentPage = "Check-In";
+  handlers["page-change"]();
+  assert.strictEqual(currentPage, "Check-In");
   path = "/app/sales-invoice/SINV-0001";
   await navigate(path);
   assert.strictEqual(xcalls, 0);
@@ -174,6 +184,8 @@ global.frappe = {
   path = "/app/okr-workspace";
   window.location.pathname = path;
   handlers.click(modified);
+  const middle = { button: 1, preventDefault: () => { throw new Error("middle-click logo was intercepted"); } };
+  handlers.click(middle);
 })().catch((error) => { console.error(error); process.exit(1); });
 '''
         result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
@@ -223,7 +235,7 @@ global.frappe = {
             patch.object(frappe, "get_all", return_value=[]),
             patch.object(frappe.db, "sql", return_value=[]),
         ):
-            okr_workspace.verify_objective_completion([objective])
+            okr_completion.verify_objective_completion([objective], okr_workspace.get_key_results, okr_workspace.get_action_items)
         self.assertFalse(getattr(objective, "completion_verified", False))
 
     def test_full_completion_with_zero_flags_shows_verified_state(self):
@@ -244,7 +256,7 @@ global.frappe = {
             patch.object(frappe, "get_all", return_value=[]),
             patch.object(frappe.db, "sql", return_value=[]),
         ):
-            okr_workspace.verify_objective_completion([objective])
+            okr_completion.verify_objective_completion([objective], okr_workspace.get_key_results, okr_workspace.get_action_items)
         self.assertTrue(objective.completion_verified)
 
     def test_key_result_completion_uses_hidden_action_items(self):
@@ -263,11 +275,11 @@ global.frappe = {
         self.assertEqual(len(visible_actions), 1)
         # The completion helper receives the full server-side list, not the
         # viewer-filtered response rows.
-        self.assertTrue(okr_workspace.is_key_result_complete(kr, actions))
+        self.assertTrue(okr_completion.is_key_result_complete(kr, actions))
         actions[2].status = "In Progress"
         actions[2].progress = 99
         actions[2].current_value = 99
-        self.assertFalse(okr_workspace.is_key_result_complete(kr, actions))
+        self.assertFalse(okr_completion.is_key_result_complete(kr, actions))
 
     def test_blocked_and_at_risk_key_results_are_not_verified(self):
         for status in ("Blocked", "At Risk"):
@@ -281,4 +293,4 @@ global.frappe = {
                 metric_type="Number", metric_direction="Increase", baseline_value=0,
                 target_value=100, current_value=100,
             )
-            self.assertFalse(okr_workspace.is_key_result_complete(kr, [action]))
+            self.assertFalse(okr_completion.is_key_result_complete(kr, [action]))
