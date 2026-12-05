@@ -99,9 +99,11 @@ try {
 			window.location.assign(safe_home());
 		}
 	};
-	$(document).on("route-change", () => {
+	const handle_route_change = () => {
 		const destination = get_destination();
 		const generation = ++route_generation;
 		setTimeout(() => check_okr_route(destination, generation), 0);
-	});
+	};
+	frappe.router.on("change", handle_route_change);
+	handle_route_change();
 })();

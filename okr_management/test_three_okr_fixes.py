@@ -78,7 +78,7 @@ class TestThreeOKRFixes(TestCase):
         guard = (Path(__file__).parent / "public" / "js" / "okr_routing.js").read_text()
         script = r'''
 const assert = require("assert");
-let path = "/app/sales-invoice";
+let path = "/app/plan";
 let permission = false;
 let requestError = false;
 let pendingPermission = false;
@@ -87,6 +87,7 @@ let xcalls = 0;
 let assigned = null;
 let currentPage = "Plan";
 const handlers = {};
+const routerHandlers = {};
 const localStorage = {
   getItem: (key) => key === "current_page" ? currentPage : null,
   removeItem: (key) => { if (key === "current_page") currentPage = null; },
@@ -107,6 +108,7 @@ global.frappe = {
   get_route: () => ["desk"],
   router: {
     slug: (value) => String(value).toLowerCase().replace(/\s+/g, "-"),
+    on: (event, handler) => { routerHandlers[event] = handler; },
   },
   xcall: async () => {
     xcalls += 1;
@@ -120,9 +122,14 @@ global.frappe = {
   const navigate = async (nextPath) => {
     path = nextPath;
     window.location.pathname = nextPath;
-    await handlers["route-change"]();
+    routerHandlers.change();
     await new Promise((resolve) => setTimeout(resolve, 5));
   };
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.strictEqual(xcalls, 1);
+  assert.strictEqual(assigned, "/app/desk");
+  xcalls = 0;
+  assigned = null;
   await navigate("/app/sales-invoice");
   assert.strictEqual(xcalls, 0);
   assert.strictEqual(assigned, null);
@@ -163,12 +170,12 @@ global.frappe = {
   path = "/app/objective";
   window.location.pathname = path;
   assigned = null;
-  handlers["route-change"]();
+  routerHandlers.change();
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(resolvePermission);
   path = "/app/sales-invoice";
   window.location.pathname = path;
-  handlers["route-change"]();
+  routerHandlers.change();
   resolvePermission(false);
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.strictEqual(assigned, null);
