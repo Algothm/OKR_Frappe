@@ -23,6 +23,8 @@ const assert = require("assert");
 let path = "/app/sales-invoice";
 let permission = false;
 let requestError = false;
+let pendingPermission = false;
+let resolvePermission = null;
 let xcalls = 0;
 let assigned = null;
 const handlers = {};
@@ -43,7 +45,12 @@ global.frappe = {
   router: {
     slug: (value) => String(value).toLowerCase().replace(/\s+/g, "-"),
   },
-  xcall: async () => { xcalls += 1; if (requestError) throw new Error("request failed"); return permission; },
+  xcall: async () => {
+    xcalls += 1;
+    if (requestError) throw new Error("request failed");
+    if (pendingPermission) return new Promise((resolve) => { resolvePermission = resolve; });
+    return permission;
+  },
 };
 ''' + guard + r'''
 (async () => {
@@ -60,7 +67,7 @@ global.frappe = {
   await navigate(path);
   assert.strictEqual(xcalls, 0);
   assert.strictEqual(assigned, null);
-  path = "/app/objective";
+  path = "/app/plan";
   permission = false;
   xcalls = 0;
   assigned = null;
@@ -81,6 +88,24 @@ global.frappe = {
   assigned = null;
   await navigate("/app/check-in");
   assert.strictEqual(assigned, null);
+  requestError = false;
+  pendingPermission = true;
+  path = "/app/objective";
+  window.location.pathname = path;
+  assigned = null;
+  handlers["route-change"]();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(resolvePermission);
+  path = "/app/sales-invoice";
+  window.location.pathname = path;
+  handlers["route-change"]();
+  resolvePermission(false);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.strictEqual(assigned, null);
+  pendingPermission = false;
+  permission = false;
+  await navigate("/app/plan");
+  assert.strictEqual(assigned, "/app/desk");
   const outside = { button: 0, preventDefault: () => { throw new Error("outside logo was intercepted"); } };
   path = "/app/sales-invoice";
   window.location.pathname = path;

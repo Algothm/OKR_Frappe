@@ -89,9 +89,10 @@ function clear_okr_home_selection() {
 		}
 		return value;
 	};
-	const check_okr_route = async () => {
-		const path = window.location.pathname.replace(/^\/+|\/+$/g, "").replace(/^app\//, "");
-		const slug = path.split("/")[0];
+	let route_generation = 0;
+	const get_destination = () => window.location.pathname.replace(/^\/+|\/+$/g, "");
+	const check_okr_route = async (destination, generation) => {
+		const slug = destination.replace(/^app\//, "").split("/")[0];
 		const doctype = route_doctypes[slug];
 		if (!doctype) return;
 		let allowed;
@@ -100,12 +101,16 @@ function clear_okr_home_selection() {
 		} catch (e) {
 			return;
 		}
-		if (allowed === false) {
+		if (allowed === false && generation === route_generation && get_destination() === destination) {
 			clear_okr_home_selection();
 			window.location.assign(safe_home());
 		}
 	};
-	$(document).on("route-change", () => setTimeout(check_okr_route, 0));
+	$(document).on("route-change", () => {
+		const destination = get_destination();
+		const generation = ++route_generation;
+		setTimeout(() => check_okr_route(destination, generation), 0);
+	});
 })();
 
 frappe.listview_settings["OKR Objective"] = {
