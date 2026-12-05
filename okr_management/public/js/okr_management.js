@@ -12,8 +12,20 @@ try {
 
 // The Plan workspace used to be public, so Desk may retain it as the selected
 // workspace even after the server-side role restriction is migrated.
+const stale_okr_home_pages = new Set([
+	"Plan", "OKR Planning", "OKR Plan", "Objective", "OKR Objective", "Key Result", "OKR Key Result",
+	"Action Item", "OKR Action Item", "Check-In", "Check In", "OKR Check In",
+]);
+function clear_okr_home_selection() {
+	try {
+		if (window.localStorage && stale_okr_home_pages.has(localStorage.getItem("current_page"))) {
+			localStorage.removeItem("current_page");
+			localStorage.removeItem("is_current_page_public");
+		}
+	} catch (e) {}
+}
+
 (() => {
-	const stale_plan_pages = new Set(["Plan", "OKR Planning", "OKR Plan"]);
 	const has_role = (role) =>
 		Boolean(frappe.user?.has_role?.(role) || frappe.user_roles?.includes(role));
 	const has_admin_role = () =>
@@ -22,14 +34,7 @@ try {
 
 	function clear_unauthorized_plan_selection() {
 		if (has_admin_role()) return;
-		try {
-			if (window.localStorage && stale_plan_pages.has(localStorage.getItem("current_page"))) {
-				localStorage.removeItem("current_page");
-				localStorage.removeItem("is_current_page_public");
-			}
-		} catch (e) {
-			// Ignore if localStorage is unavailable.
-		}
+		clear_okr_home_selection();
 	}
 
 	function leave_unauthorized_plan_route() {
@@ -65,14 +70,6 @@ try {
 			.find((item) => item && item.module !== "OKR Management");
 		return workspace ? `/app/${workspace.public ? "" : "private/"}${frappe.router.slug(workspace.title)}` : "/app";
 	};
-	function clear_okr_home_selection() {
-		try {
-			if (window.localStorage && ["Plan", "OKR Planning", "OKR Plan", "Objective", "OKR Objective", "Key Result", "OKR Key Result", "Action Item", "OKR Action Item", "Check-In", "Check In", "OKR Check In"].includes(localStorage.getItem("current_page"))) {
-				localStorage.removeItem("current_page");
-				localStorage.removeItem("is_current_page_public");
-			}
-		} catch (e) {}
-	}
 	$(document).on("click", ".navbar-home", (event) => {
 		const route = frappe.get_route?.() || [];
 		const is_okr_workspace = route[0] === "okr-workspace" || window.location.pathname === "/app/okr-workspace";
@@ -81,7 +78,6 @@ try {
 		clear_okr_home_selection();
 		window.location.assign(safe_home());
 	});
-	const original_route = frappe.router.route;
 	const route_permission_cache = new Map();
 	const route_permission_ttl = 30000;
 	const get_route_permission = async (doctype) => {
@@ -93,24 +89,23 @@ try {
 		}
 		return value;
 	};
-	frappe.router.route = async function (...args) {
-		const slug = this.get_sub_path().replace(/^\/+|\/+$/g, "").replace(/^app\//, "").split("/")[0];
+	const check_okr_route = async () => {
+		const path = window.location.pathname.replace(/^\/+|\/+$/g, "").replace(/^app\//, "");
+		const slug = path.split("/")[0];
 		const doctype = route_doctypes[slug];
-		if (doctype) {
-			let allowed;
-			try {
-				allowed = await get_route_permission(doctype);
-			} catch (e) {
-				return original_route.apply(this, args);
-			}
-			if (allowed === false) {
-				clear_okr_home_selection();
-				window.location.assign(safe_home());
-				return;
-			}
+		if (!doctype) return;
+		let allowed;
+		try {
+			allowed = await get_route_permission(doctype);
+		} catch (e) {
+			return;
 		}
-		return original_route.apply(this, args);
+		if (allowed === false) {
+			clear_okr_home_selection();
+			window.location.assign(safe_home());
+		}
 	};
+	$(document).on("route-change", () => setTimeout(check_okr_route, 0));
 })();
 
 frappe.listview_settings["OKR Objective"] = {

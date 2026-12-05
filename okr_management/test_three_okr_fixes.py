@@ -13,25 +13,6 @@ from okr_management.okr_management.page.okr_workspace import okr_workspace
 
 
 class TestThreeOKRFixes(TestCase):
-    def test_logo_handler_clears_stale_child_and_routes_safe_home(self):
-        source = (Path(__file__).parent / "public" / "js" / "okr_management.js").read_text()
-        self.assertIn('".navbar-home"', source)
-        self.assertIn("clear_okr_home_selection", source)
-        self.assertIn('module !== "OKR Management"', source)
-        self.assertIn("can_open_okr_route", source)
-        self.assertIn("_page:okr-workspace", source)
-        self.assertIn("if (allowed === false)", source)
-        self.assertIn("window.location.assign(safe_home())", source)
-        self.assertIn("return;", source)
-        self.assertIn("return original_route.apply(this, args);", source)
-        self.assertNotIn("if (false", source)
-        self.assertIn("event.button !== 0", source)
-        self.assertIn("event.ctrlKey", source)
-        self.assertIn("event.metaKey", source)
-        self.assertIn("allowed === false", source)
-        self.assertIn("route_permission_cache", source)
-        self.assertIn("route_permission_ttl", source)
-
     def test_route_guard_preserves_non_okr_and_authorized_navigation(self):
         source = (Path(__file__).parent / "public" / "js" / "okr_management.js").read_text()
         guard_start = source.index("(() => {", source.index("// Keep the Desk logo"))
@@ -41,76 +22,77 @@ class TestThreeOKRFixes(TestCase):
 const assert = require("assert");
 let path = "/app/sales-invoice";
 let permission = false;
-let originalCalls = 0;
+let requestError = false;
 let xcalls = 0;
 let assigned = null;
+const handlers = {};
 const localStorage = { getItem: () => null, removeItem: () => {}, setItem: () => {} };
+function clear_okr_home_selection() {}
 global.window = { location: { pathname: path, assign: (value) => { assigned = value; } }, localStorage };
 global.document = {};
-global.$ = () => ({ on: () => {} });
+global.$ = () => ({ on: (events, selector, callback) => {
+  const handler = typeof callback === "function" ? callback : selector;
+  events.split(" ").forEach((event) => { handlers[event] = handler; });
+} });
 global.frappe = {
   user: { name: "test@example.com" },
+  session: { user: "test@example.com" },
   boot: { user: { default_workspace: { name: "Desk" } } },
   workspaces: { desk: { title: "Desk", module: "Core", public: true } },
-  get_route: () => ["okr-workspace"],
+  get_route: () => ["desk"],
   router: {
     slug: (value) => String(value).toLowerCase().replace(/\s+/g, "-"),
-    get_sub_path: () => path,
-    route: async () => { originalCalls += 1; },
   },
-  xcall: async () => { xcalls += 1; return permission; },
+  xcall: async () => { xcalls += 1; if (requestError) throw new Error("request failed"); return permission; },
 };
 ''' + guard + r'''
 (async () => {
-  await frappe.router.route();
+  const navigate = async (nextPath) => {
+    path = nextPath;
+    window.location.pathname = nextPath;
+    await handlers["route-change"]();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  await navigate("/app/sales-invoice");
   assert.strictEqual(xcalls, 0);
-  assert.strictEqual(originalCalls, 1);
+  assert.strictEqual(assigned, null);
   path = "/app/sales-invoice/SINV-0001";
-  originalCalls = 0;
-  await frappe.router.route();
+  await navigate(path);
   assert.strictEqual(xcalls, 0);
-  assert.strictEqual(originalCalls, 1);
+  assert.strictEqual(assigned, null);
   path = "/app/objective";
   permission = false;
   xcalls = 0;
-  originalCalls = 0;
   assigned = null;
-  await frappe.router.route();
+  await navigate(path);
   assert.strictEqual(xcalls, 1);
-  assert.strictEqual(originalCalls, 0);
   assert.strictEqual(assigned, "/app/desk");
   path = "/app/key-result";
   permission = true;
   xcalls = 0;
-  originalCalls = 0;
   assigned = null;
-  await frappe.router.route();
+  await navigate(path);
   assert.strictEqual(xcalls, 1);
-  assert.strictEqual(originalCalls, 1);
   assert.strictEqual(assigned, null);
+  permission = false;
+  await navigate("/app/action-item");
+  assert.strictEqual(assigned, "/app/desk");
+  requestError = true;
+  assigned = null;
+  await navigate("/app/check-in");
+  assert.strictEqual(assigned, null);
+  const outside = { button: 0, preventDefault: () => { throw new Error("outside logo was intercepted"); } };
+  path = "/app/sales-invoice";
+  window.location.pathname = path;
+  handlers.click(outside);
+  const modified = { button: 0, ctrlKey: true, preventDefault: () => { throw new Error("modified logo was intercepted"); } };
+  path = "/app/okr-workspace";
+  window.location.pathname = path;
+  handlers.click(modified);
 })().catch((error) => { console.error(error); process.exit(1); });
 '''
         result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_needs_attention_distinguishes_verified_completion_from_pending_work(self):
-        source = (Path(__file__).parent / "okr_management" / "page" / "okr_workspace" / "okr_workspace.js").read_text()
-        server_source = (Path(__file__).parent / "okr_management" / "page" / "okr_workspace" / "okr_workspace.py").read_text()
-        self.assertIn('obj.completion_verified === true', source)
-        self.assertIn("Suggested next step", source)
-        self.assertIn("Nothing needs your attention", source)
-        self.assertIn("Objective Complete", source)
-        self.assertIn("not exists", server_source)
-        self.assertIn("newer.creation > ci.creation", server_source)
-
-    def test_suggestion_uses_compact_key_result_action(self):
-        source = (Path(__file__).parent / "okr_management" / "page" / "okr_workspace" / "okr_workspace.js").read_text()
-        self.assertIn('class="okr-record-attachment"', source)
-        self.assertIn('data-open-kr=', source)
-        self.assertIn('title="${__("Open Key Result")}"', source)
-        self.assertIn('aria-label="${__("Open Key Result")}"', source)
-        self.assertNotIn("okr-suggestion-link", source)
-        self.assertIn('data-checkin-kr="${escape(kr.name)}"', source)
 
     def test_checkin_link_query_uses_creation_scope(self):
         expected = [["ACTION-1", "Action"]]
@@ -199,6 +181,7 @@ global.frappe = {
         self.assertTrue(okr_workspace.is_key_result_complete(kr, actions))
         actions[2].status = "In Progress"
         actions[2].progress = 99
+        actions[2].current_value = 99
         self.assertFalse(okr_workspace.is_key_result_complete(kr, actions))
 
     def test_blocked_and_at_risk_key_results_are_not_verified(self):

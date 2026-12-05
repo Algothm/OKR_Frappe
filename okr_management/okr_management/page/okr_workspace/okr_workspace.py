@@ -227,46 +227,52 @@ def get_workspace_data(
 	return base_response(hierarchy, year, plan, level, owner)
 
 
-def metric_target_met(metric, current_value, *, action_progress=False) -> bool:
+def metric_with_current_value(metric, current_value):
+	values = metric.as_dict() if hasattr(metric, "as_dict") else dict(vars(metric))
+	values["current_value"] = current_value
+	return frappe._dict(values)
+
+
+def metric_target_met(metric, current_value) -> bool:
 	if current_value is None:
 		return False
 	current = flt(current_value)
 	if metric.metric_type == "Boolean":
 		return bool(current)
-	if action_progress and (metric.metric_type or "Percentage") == "Percentage":
+	if metric.metric_type == "Percentage":
 		return current >= 100
-	baseline = flt(metric.baseline_value)
 	target = flt(metric.target_value)
 	if metric.metric_direction == "Decrease":
-		return target < baseline and current == target
-	return target > baseline and current >= target
+		return current == target
+	return current >= target
 
 
 def is_action_complete(action, kr, current_value) -> bool:
 	metric = action if action.metric_type and action.target_value is not None else kr
+	measured = metric_with_current_value(metric, current_value)
 	return (
 		action.status not in {"Blocked", "At Risk"}
-		and flt(action.progress) == 100
-		and metric_target_met(metric, current_value, action_progress=True)
+		and flt(calculate_action_item_progress(metric_with_current_value(action, current_value), kr)) >= 100
+		and metric_target_met(measured, current_value)
 	)
 
 
 def is_key_result_complete(kr, actions, latest_values=None) -> bool:
 	latest_values = latest_values or {}
-	return (
-		kr.status not in {"Blocked", "At Risk"}
-		and
-		flt(kr.target_progress) == 100
-		and (kr.action_item_count or 0) == len(actions)
-		and (
-			all(
-				is_action_complete(action, kr, latest_values.get(action.name, action.current_value))
-				for action in actions
-			)
-			if actions
-			else metric_target_met(kr, kr.current_value)
+	if kr.status in {"Blocked", "At Risk"} or (kr.action_item_count or 0) != len(actions):
+		return False
+	if actions:
+		return flt(kr.target_progress) >= 100 and all(
+			is_action_complete(action, kr, latest_values.get(action.name, action.current_value))
+			for action in actions
 		)
-	)
+	return calculate_metric_progress(
+		kr.baseline_value,
+		kr.current_value,
+		kr.target_value,
+		kr.metric_direction or "Increase",
+		kr.metric_type,
+	) >= 100 and metric_target_met(kr, kr.current_value)
 
 
 def get_latest_submitted_checkin_values(action_names):
