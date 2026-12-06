@@ -266,6 +266,11 @@ class OKRWorkspace {
 		});
 		this.$body.on("click", "[data-open-checkin]", (e) => {
 			e.stopPropagation();
+			const krName = $(e.currentTarget).data("checkin-kr");
+			if (krName) {
+				this.state.key_results[krName] = true;
+				this.persist_view_state();
+			}
 			this.open_checkin($(e.currentTarget).data("open-checkin"));
 		});
 		this.$body.on("click", "[data-cancel-checkin]", () => {
@@ -606,11 +611,7 @@ class OKRWorkspace {
                                                                 <div class="okr-donut-number ${completionClass}">${progress}%</div>
                                                         </div>
                                                 </div>
-                                                ${this.need_attention_panel(
-													key_results,
-													today,
-													progress
-												)}
+											${this.need_attention_panel(obj, today)}
                                         </div>
                                         ${(obj.key_results || [])
 											.map((kr) => this.kr_card(kr))
@@ -620,7 +621,8 @@ class OKRWorkspace {
                 `;
 	}
 
-	need_attention_panel(key_results, today, completion) {
+	need_attention_panel(obj, today) {
+		const key_results = obj.key_results || [];
 		const priorityRank = { High: 0, Medium: 1, Low: 2 };
 		const items = key_results
 			.map((kr) => {
@@ -645,18 +647,7 @@ class OKRWorkspace {
 			);
 		const attentionCount = items.filter((item) => item.rank < 2).length;
 		if (!attentionCount) {
-			return `
-				<div class="okr-attention-panel okr-all-clear-panel">
-					<div class="okr-all-clear-head"><span aria-hidden="true">&#10022;</span>${__(
-						"All Clear &middot; You\x27re on track"
-					)}</div>
-					<div class="okr-all-clear-body">
-						<span class="okr-all-clear-check" aria-hidden="true">&#10003;</span>
-						<div><strong>${__("Nothing needs your attention")}</strong><small>${__(
-				"No active items"
-			)} &middot; ${completion}% ${__("complete")}</small></div>
-					</div>
-				</div>`;
+			return this.objective_next_step(obj);
 		}
 		const rows = items.length
 			? items
@@ -687,6 +678,42 @@ class OKRWorkspace {
 				)}</span><strong>${attentionCount}</strong></div>
 				<div class="okr-attention-list">${rows}</div>
 			</div>`;
+	}
+
+	objective_next_step(obj) {
+		const keyResults = obj.key_results || [];
+		if (obj.completion_verified === true && obj.status !== "Draft") {
+			return `<div class="okr-attention-panel okr-all-clear-panel"><div class="okr-all-clear-head">${__("Objective Complete")}</div><div class="okr-all-clear-body"><span class="okr-all-clear-check" aria-hidden="true">&#10003;</span><strong>${__("Nothing needs your attention")}</strong></div></div>`;
+		}
+		const escape = frappe.utils.escape_html;
+		let message = obj.status === "Draft" ? __("This Objective is in Draft. Review the setup before work begins.") : __("Review the Objective and its remaining work.");
+		let action = "";
+		let suggestionAction = "";
+		if (obj.status === "Draft" && keyResults.length) {
+			suggestionAction = `<button type="button" class="okr-record-attachment" data-open-kr="${escape(keyResults[0].name)}" title="${__("Open Key Result")}" aria-label="${__("Open Key Result")}">${frappe.utils.icon("arrow-up-right", "sm")}</button>`;
+		} else {
+			const pending = keyResults.flatMap((kr) => (kr.action_items || [])
+				.filter((item) => item.completion_verified !== true && !["Done", "Completed", "Archived"].includes(item.status))
+				.map((item) => ({ item, kr })))
+				.sort((a, b) => (a.item.due_date || "9999").localeCompare(b.item.due_date || "9999"));
+			const firstCheckin = obj.status === "Active" && pending.find(({ item }) => !item.history?.length);
+			const next = firstCheckin || pending[0];
+			if (next) {
+				const { item, kr } = next;
+				const title = item.action_item_title || item.name;
+				message = firstCheckin ? __("Record the first check-in for ‘{0}’ when there is progress to share.", [title]) : __("Continue ‘{0}’.", [title]);
+				action = item.can_checkin && this.state.action_checkin !== item.name
+					? `<button type="button" class="btn btn-xs btn-default" data-open-checkin="${escape(item.name)}" data-checkin-kr="${escape(kr.name)}">${__("+ Check-In")}</button>`
+					: `<button type="button" class="btn btn-xs btn-default" data-open-kr-actions="${escape(kr.name)}">${__("View Action Items")}</button>`;
+			} else {
+				const kr = keyResults.find((item) => item.completion_verified !== true);
+				if (kr) {
+					message = __("Review progress on ‘{0}’.", [kr.key_result_title || kr.name]);
+					suggestionAction = `<button type="button" class="okr-record-attachment" data-open-kr="${escape(kr.name)}" title="${__("Open Key Result")}" aria-label="${__("Open Key Result")}">${frappe.utils.icon("arrow-up-right", "sm")}</button>`;
+				}
+			}
+		}
+		return `<div class="okr-attention-panel okr-suggestion-panel"><div class="okr-suggestion-head"><span>${__("Suggested next step")}</span>${suggestionAction}</div><div class="okr-attention-list"><p>${escape(message)}</p>${action}</div></div>`;
 	}
 
 	kr_attention_reasons(kr, todayStr) {

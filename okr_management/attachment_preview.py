@@ -33,17 +33,28 @@ def _display_value(value):
 	return str(value)
 
 
+def _get_readable_file(file_url: str):
+	decoded_file_url = unquote(file_url)
+	urls = [file_url] if decoded_file_url == file_url else [file_url, decoded_file_url]
+	file_rows = frappe.get_all(
+		"File",
+		filters={"file_url": ["in", urls]},
+		fields=["name"],
+		order_by="creation asc, name asc",
+	)
+	if not file_rows:
+		frappe.throw(_("The selected attachment could not be found."))
+
+	for file_row in file_rows:
+		file_doc = frappe.get_doc("File", file_row.name)
+		if _can_read_file(file_doc):
+			return file_doc
+	frappe.throw(_("You do not have permission to preview this attachment."), frappe.PermissionError)
+
+
 @frappe.whitelist()
 def get_spreadsheet_preview(file_url: str) -> dict:
-	decoded_file_url = unquote(file_url)
-	file_name = frappe.db.get_value("File", {"file_url": file_url}, "name")
-	if not file_name and decoded_file_url != file_url:
-		file_name = frappe.db.get_value("File", {"file_url": decoded_file_url}, "name")
-	if not file_name:
-		frappe.throw(_("The selected attachment could not be found."))
-	file_doc = frappe.get_doc("File", file_name)
-	if not _can_read_file(file_doc):
-		frappe.throw(_("You do not have permission to preview this attachment."), frappe.PermissionError)
+	file_doc = _get_readable_file(file_url)
 
 	extension = Path(file_doc.file_name or file_url).suffix.lower()
 	content = file_doc.get_content()

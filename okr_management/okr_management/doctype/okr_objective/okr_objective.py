@@ -5,13 +5,13 @@ from typing import Any
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt, getdate, today
+from frappe.utils import flt, getdate
 
 from okr_management.okr_management.doctype.okr_plan.okr_plan import (
 	get_default_objective_dates,
 	get_plan_timeline,
 )
-from okr_management.utils.okr_calculations import recalculate_objective_progress, recalculate_plan_progress
+from okr_management.utils.okr_calculations import recalculate_plan_progress
 from okr_management.utils.okr_validations import (
 	ensure_document_id_editable_before_plan_start,
 	ensure_max_length,

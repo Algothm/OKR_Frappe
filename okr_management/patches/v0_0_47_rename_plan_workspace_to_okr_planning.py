@@ -6,10 +6,9 @@ import frappe
 def execute() -> None:
 	"""Rename 'OKR Plan Planning' Workspace title and label from 'Plan' to 'OKR Planning'.
 
-	NOTE: Clearing stale localStorage state (localStorage.current_page = "Plan") is NOT
-	possible server-side in this migration patch because localStorage exists exclusively
-	in user browsers. That client-side cleanup is handled defensively on page load by
-	okr_management.js (Fix 3). This patch ensures database records reflect the new title/label.
+	NOTE: Browser workspace state is intentionally not rewritten here. The migration only
+	updates database records; the client keeps the one-time workspace cache reset separate
+	from native Desk navigation.
 	"""
 	if frappe.db.exists("Workspace", "OKR Plan Planning"):
 		frappe.db.set_value(

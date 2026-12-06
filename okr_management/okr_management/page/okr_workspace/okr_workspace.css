@@ -434,6 +434,36 @@
 
 .okr-attention-actions { display:inline-flex; align-items:center; gap:7px; }
 
+/* Suggestions are guidance, not an alert. Keep their action compact and keyboard-friendly. */
+.okr-suggestion-head {
+	display:flex;
+	align-items:center;
+	justify-content:flex-start;
+	padding-bottom:8px;
+	border-bottom:1px solid #e5e7eb;
+	color:#334155;
+	font-size:13px;
+	font-weight:700;
+	letter-spacing:0;
+}
+.okr-suggestion-head .okr-record-attachment { margin-left:auto; }
+.okr-suggestion-head .okr-record-attachment:focus-visible {
+	outline:2px solid #5b8db8;
+	outline-offset:3px;
+	border-radius:3px;
+}
+.okr-suggestion-panel .okr-attention-list { align-items:flex-start; }
+.okr-suggestion-panel .okr-attention-list > p { margin:8px 0 0; }
+
+@media (max-width:900px) {
+	.okr-suggestion-panel { padding:14px 16px; }
+}
+
+[data-theme="dark"] .okr-workspace-page .okr-suggestion-head {
+	border-color:var(--okr-dark-border);
+	color:var(--okr-dark-text);
+}
+
 /* Global Collapse/Expand All Button in Topbar */
 .okr-icon-toggle-all {
 	width: 32px;

@@ -1,25 +1,47 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import frappe
-from frappe.modules.import_file import import_file_by_path
 
 
 ALIAS_PAGES = (
-	"okr_admin_workspace/okr_admin_workspace.json",
-	"objective/objective.json",
-	"key_result/key_result.json",
+	{
+		"name": "okr-admin-workspace",
+		"page_name": "okr-admin-workspace",
+		"title": "OKR Admin Workspace",
+		"roles": ("OKR Admin", "System Manager"),
+	},
+	{
+		"name": "objective",
+		"page_name": "objective",
+		"title": "Objective",
+		"roles": ("Desk User",),
+	},
+	{
+		"name": "key-result",
+		"page_name": "key-result",
+		"title": "Key Result",
+		"roles": ("Desk User",),
+	},
 )
 
 
 def execute() -> None:
-	"""Restore permanent Page aliases for workspace titles whose routes differ."""
-	page_root = Path(frappe.get_app_path("okr_management")) / "okr_management" / "page"
-	for relative_path in ALIAS_PAGES:
-		import_file_by_path(
-			str(page_root / relative_path),
-			force=True,
-			ignore_version=True,
+	"""Restore permanent Page aliases without depending on legacy JSON files."""
+	for page_data in ALIAS_PAGES:
+		page = frappe.get_doc("Page", page_data["name"]) if frappe.db.exists("Page", page_data["name"]) else frappe.new_doc("Page")
+		page.update(
+			{
+				"name": page_data["name"],
+				"page_name": page_data["page_name"],
+				"title": page_data["title"],
+				"module": "OKR Management",
+				"standard": "Yes",
+				"system_page": 0,
+			}
 		)
+		page.set("roles", [{"role": role} for role in page_data["roles"]])
+		if page.is_new():
+			page.insert(ignore_permissions=True)
+		else:
+			page.save(ignore_permissions=True)
 	frappe.clear_cache()

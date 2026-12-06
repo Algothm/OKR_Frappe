@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import frappe
-from frappe.desk.query_report import get_report_doc, run
+from frappe.desk.query_report import run
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate, today
 
@@ -147,7 +147,7 @@ class TestSchemaCorrectness(FrappeTestCase):
 			"Employee Performance": "employee_performance",
 			"OKR Objective Progress": "okr_objective_progress",
 		}
-		for name, mod in modules.items():
+		for _name, mod in modules.items():
 			frappe.reload_doc("okr_management", "report", mod)
 
 	def make_user(self, suffix, roles):

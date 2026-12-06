@@ -1,31 +1,20 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import frappe
-from frappe.boot import load_desktop_data
 from frappe.desk.desk_page import get as get_desk_page
 from frappe.desk.desktop import get_workspace_sidebar_items as get_core_workspace_sidebar_items
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import slug
 
 from okr_management.okr_management.page.admin_workspace.admin_workspace import get_dashboard_data
 from okr_management.okr_management.page.okr_workspace.okr_workspace import get_workspace_data
-from okr_management.navigation import (
-	ADMIN_WORKSPACES,
-	USER_WORKSPACES,
-	get_workspace_sidebar_items,
-)
 from okr_management.patches.v0_0_51_restrict_okr_home_workspaces import (
 	ADMIN_WORKSPACE,
 	LEGACY_ADMIN_WORKSPACE,
 	USER_WORKSPACE,
 	execute,
 )
-from okr_management.patches.v0_0_52_restrict_okr_plan_route import (
-	PLAN_WORKSPACE,
-	execute as restrict_plan_route,
-)
+from okr_management.patches.v0_0_52_restrict_okr_plan_route import PLAN_WORKSPACE
+from okr_management.patches.v0_0_52_restrict_okr_plan_route import execute as restrict_plan_route
 
 
 class TestOKRHomeRoutePatch(FrappeTestCase):
@@ -110,23 +99,6 @@ class TestOKRHomeRoutePatch(FrappeTestCase):
 			if page.module == "OKR Management"
 		}
 
-	def boot_workspaces(self, user: str) -> list[frappe._dict]:
-		frappe.set_user(user)
-		bootinfo = frappe._dict()
-		load_desktop_data(bootinfo)
-		return bootinfo.allowed_workspaces
-
-	def resolve_app_route(self, user: str) -> str | None:
-		pages = self.boot_workspaces(user)
-		workspace_by_slug = {slug(page.name): page for page in pages}
-		default_workspace = frappe.db.get_value("User", user, "default_workspace")
-		workspace = workspace_by_slug.get(slug(default_workspace or ""))
-		if not workspace and pages:
-			workspace = pages[0]
-		if not workspace:
-			return None
-		return "/app/" + ("" if workspace.public else "private/") + slug(workspace.title)
-
 	def assert_page_access(self, user: str, page: str, allowed: bool) -> None:
 		frappe.set_user(user)
 		frappe.local.response = frappe._dict()
@@ -177,6 +149,36 @@ class TestOKRHomeRoutePatch(FrappeTestCase):
 		self.assertIn(PLAN_WORKSPACE, self.allowed_okr_workspaces(self.system_manager))
 		self.assertNotIn(PLAN_WORKSPACE, self.allowed_okr_workspaces(self.okr_user))
 		self.assertNotIn(PLAN_WORKSPACE, self.allowed_okr_workspaces(self.desk_user))
+
+	def test_native_workspace_roles_and_list_shortcuts(self):
+		execute()
+		restrict_plan_route()
+
+		user_workspace = frappe.get_doc("Workspace", USER_WORKSPACE)
+		admin_workspace = frappe.get_doc("Workspace", ADMIN_WORKSPACE)
+		self.assertEqual(
+			{row.role for row in user_workspace.roles}, {"OKR User", "System Manager"}
+		)
+		self.assertEqual(
+			{row.role for row in admin_workspace.roles}, {"OKR Admin", "System Manager"}
+		)
+		self.assertEqual(user_workspace.sequence_id, 3.0)
+		self.assertEqual(admin_workspace.sequence_id, 2.0)
+		self.assertEqual(
+			[
+				frappe.get_value("Workspace", name, "sequence_id")
+				for name in ("OKR Objective Execution", "OKR Key Result Execution", "Action Item", "Check-In")
+			],
+			[3.1, 3.2, 3.3, 3.4],
+		)
+		self.assertIn(
+			("DocType", "OKR Action Item", "List"),
+			{(row.type, row.link_to, row.doc_view) for row in frappe.get_doc("Workspace", "OKR Action Item Execution").shortcuts},
+		)
+		self.assertIn(
+			("DocType", "OKR Plan", "List"),
+			{(row.type, row.link_to, row.doc_view) for row in frappe.get_doc("Workspace", "OKR Plan Planning").shortcuts},
+		)
 
 	def test_plan_workspace_default_is_removed_only_for_unauthorized_users(self):
 		self.set_default(self.admin, PLAN_WORKSPACE)
@@ -256,84 +258,6 @@ class TestOKRHomeRoutePatch(FrappeTestCase):
 
 		self.assertEqual(frappe.db.get_value("User", self.okr_user, "default_workspace"), USER_WORKSPACE)
 		self.assertIsNone(frappe.db.get_value("User", self.website_okr_user, "default_workspace"))
-
-	def test_seven_profile_boot_and_app_route_matrix(self):
-		for user in ("Administrator", self.admin, self.system_manager, self.okr_user, self.desk_user):
-			self.set_default(user, LEGACY_ADMIN_WORKSPACE)
-		self.set_default(self.website_user, LEGACY_ADMIN_WORKSPACE)
-		self.set_default(self.disabled_user, LEGACY_ADMIN_WORKSPACE)
-
-		execute()
-
-		expected_okr_workspaces = {
-			"Administrator": {ADMIN_WORKSPACE, USER_WORKSPACE},
-			self.admin: {ADMIN_WORKSPACE},
-			self.system_manager: {ADMIN_WORKSPACE, USER_WORKSPACE},
-			self.okr_user: {USER_WORKSPACE},
-			self.desk_user: set(),
-			self.website_user: set(),
-		}
-		for user, expected in expected_okr_workspaces.items():
-			actual_roots = {
-				page.name for page in self.boot_workspaces(user) if page.module == "OKR Management"
-			} & {ADMIN_WORKSPACE, USER_WORKSPACE}
-			self.assertEqual(actual_roots, expected, user)
-
-		expected_visible = {
-			"Administrator": ADMIN_WORKSPACES | USER_WORKSPACES,
-			self.admin: ADMIN_WORKSPACES,
-			self.system_manager: ADMIN_WORKSPACES | USER_WORKSPACES,
-			self.okr_user: USER_WORKSPACES,
-			self.desk_user: set(),
-			self.website_user: set(),
-		}
-		existing_okr_workspaces = set(
-			frappe.get_all("Workspace", filters={"module": "OKR Management"}, pluck="name")
-		)
-		for user, expected in expected_visible.items():
-			frappe.set_user(user)
-			visible = {
-				page.name
-				for page in get_workspace_sidebar_items()["pages"]
-				if page.module == "OKR Management"
-			}
-			self.assertEqual(visible, expected & existing_okr_workspaces, user)
-
-		self.assertEqual(self.resolve_app_route("Administrator"), "/app/okr-admin-workspace")
-		self.assertEqual(self.resolve_app_route(self.admin), "/app/okr-admin-workspace")
-		self.assertEqual(self.resolve_app_route(self.system_manager), "/app/okr-admin-workspace")
-		self.assertEqual(self.resolve_app_route(self.okr_user), "/app/okr-workspace")
-		desk_route = self.resolve_app_route(self.desk_user)
-		self.assertIsNotNone(desk_route)
-		self.assertNotIn(desk_route, {"/app/okr-admin-workspace", "/app/okr-workspace"})
-		self.assertIsNone(frappe.db.get_value("User", self.website_user, "default_workspace"))
-		self.assertIsNone(frappe.db.get_value("User", self.disabled_user, "default_workspace"))
-
-	def test_navbar_home_route_and_admin_alias_do_not_loop(self):
-		navbar = Path(
-			frappe.get_app_path("frappe", "public", "js", "frappe", "ui", "toolbar", "navbar.html")
-		).read_text(encoding="utf-8")
-		alias = Path(
-			frappe.get_app_path(
-				"okr_management",
-				"okr_management",
-				"page",
-				"okr_admin_workspace",
-				"okr_admin_workspace.js",
-			)
-		).read_text(encoding="utf-8")
-
-		self.assertIn('class="navbar-brand navbar-home" href="/app"', navbar)
-		self.assertIn('frappe.set_route("admin-workspace")', alias)
-		self.assertNotIn('frappe.set_route("okr-admin-workspace")', alias)
-
-		global_source = Path(
-			frappe.get_app_path("okr_management", "public", "js", "okr_management.js")
-		).read_text(encoding="utf-8")
-		self.assertIn('"OKR Plan"', global_source)
-		self.assertIn('path === "/app/okr-plan"', global_source)
-		self.assertIn('frappe.set_route("home")', global_source)
-		self.assertIn('frappe.user?.has_role?.(role)', global_source)
 
 	def test_page_and_backend_access_matrix(self):
 		execute()

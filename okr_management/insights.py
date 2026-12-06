@@ -185,7 +185,6 @@ def get_health_rows() -> list[dict[str, Any]]:
 	kr_objective_map = _build_kr_objective_map(latest_by_kr)
 	cutoff_7 = getdate(add_days(nowdate(), -7))
 	cutoff_14 = getdate(add_days(nowdate(), -14))
-	today = getdate(nowdate())
 	rows: list[dict[str, Any]] = []
 
 	latest_reviews = {}
@@ -357,7 +356,7 @@ def get_alignment_tree(sprint: str | None = None) -> list[dict[str, Any]]:
 	result = []
 	for company, company_node in sorted(companies.items(), key=lambda item: item[0]):
 		departments = []
-		for department, dept_node in sorted(company_node["departments"].items(), key=lambda item: item[0]):
+		for _department, dept_node in sorted(company_node["departments"].items(), key=lambda item: item[0]):
 			dept_node["objectives"].sort(key=lambda row: (row.get("title") or "").lower())
 			departments.append(dept_node)
 		result.append({"company": company, "departments": departments})

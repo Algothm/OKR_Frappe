@@ -10,7 +10,6 @@ from frappe.utils import add_months, flt, get_last_day, getdate, today
 from okr_management.utils.okr_calculations import recalculate_plan_progress
 from okr_management.utils.okr_validations import (
 	ensure_document_id_editable_before_plan_start,
-	ensure_date_range,
 	ensure_required_link,
 	ensure_title_editable_before_plan_start,
 )
