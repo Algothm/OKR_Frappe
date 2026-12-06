@@ -31,15 +31,19 @@ def add_period_labels(
     ]
     for row, date_field in dated_rows:
         plan = plans.get(row.get("parent_plan"))
-        setattr(row, "period_label", get_period_label(row.get(date_field), plan) if plan else "")
+        period_label = get_period_label(row.get(date_field), plan) if plan else ""
+        if isinstance(row, dict):
+            row["period_label"] = period_label
+        else:
+            row.set("period_label", period_label)
 
     if objectives:
         for obj in objectives:
             plan = plans.get(obj.get("parent_plan"))
             start = obj.get("start_date")
             end = obj.get("end_date")
-            setattr(
-                obj,
-                "period_label",
-                get_period_label(start, plan, end_date=end) if plan else "",
-            )
+            period_label = get_period_label(start, plan, end_date=end) if plan else ""
+            if isinstance(obj, dict):
+                obj["period_label"] = period_label
+            else:
+                obj.set("period_label", period_label)

@@ -26,7 +26,7 @@ app_license = "mit"
 
 # include js, css files in header of desk.html
 app_include_css = "/assets/okr_management/css/okr_management.css?v=20261123-4"
-app_include_js = "/assets/okr_management/js/okr_management.js?v=20261125-1"
+app_include_js = "/assets/okr_management/js/okr_management.js?v=20261204-1"
 
 # include js, css files in header of web template
 # web_include_css = "/assets/okr_management/css/okr_management.css"
@@ -157,10 +157,6 @@ scheduler_events = {
 # Overriding Methods
 # ------------------------------
 #
-override_whitelisted_methods = {
-	"frappe.desk.desktop.get_workspace_sidebar_items": "okr_management.navigation.get_workspace_sidebar_items",
-}
-
 # override_whitelisted_methods = {
 # 	"frappe.desk.doctype.event.event.get_events": "okr_management.event.get_events"
 # }
@@ -243,7 +239,3 @@ has_permission = {
 	"OKR Check In": "okr_management.hierarchy_visibility.checkin_permission",
 	"Group": "okr_management.permissions.has_group_permission",
 }
-
-
-# Keep OKR Plan/Objectives/KRs/Actions/Check-Ins as direct Desk routes.
-boot_session = "okr_management.boot.boot_session"

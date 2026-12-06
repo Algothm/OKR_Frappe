@@ -14,7 +14,6 @@ class TestOKRCheckIn(FrappeTestCase):
         employee=frappe.db.get_value("Employee",{"status":"Active","user_id":["is","set"]},["name","user_id"],as_dict=True)
         fiscal_year=frappe.db.get_value("Fiscal Year",{"year_start_date":["<=",today()],"year_end_date":[">=",today()]},"name")
         if not all((company,department,employee,fiscal_year)): self.skipTest("Required ERP masters are missing.")
-        fy=frappe.db.get_value("Fiscal Year",fiscal_year,["year_start_date","year_end_date"],as_dict=True)
         self.plan=frappe.get_doc({"doctype":"OKR Plan","plan_name":"CI Test "+frappe.generate_hash(length=6),"financial_year":fiscal_year,"company":company,"owner_user":"Administrator","sprint_frequency":"Monthly","planned_activation_date":today(),"status":"Draft"}).insert(ignore_permissions=True)
         group = frappe.get_doc({"doctype": "Group", "group_name": "Check In Group " + frappe.generate_hash(length=8), "company": company}).insert(ignore_permissions=True)
         objective=frappe.get_doc({"doctype":"OKR Objective","group":group.name,"objective_title":"CI Objective "+frappe.generate_hash(length=6),"parent_plan":self.plan.name,"level":"Department","level_details":department,"department":department,"owner_user":"Administrator","status":"Draft"}).insert(ignore_permissions=True)

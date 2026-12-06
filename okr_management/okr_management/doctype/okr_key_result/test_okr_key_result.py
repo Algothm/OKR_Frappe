@@ -4,7 +4,6 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate, today
 
-from okr_management.utils.okr_calculations import recalculate_key_result_progress
 
 
 class TestOKRKeyResult(FrappeTestCase):
