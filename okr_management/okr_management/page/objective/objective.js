@@ -1,3 +1,3 @@
-frappe.pages.objective.on_page_load = function () {
-	frappe.set_route("okr-objective");
+frappe.pages.objective.on_page_show = function () {
+	frappe.set_route("List", "OKR Objective");
 };

@@ -1,12 +1,13 @@
 window.okr_management = window.okr_management || {};
 
 (() => {
-	const workspace_cache_version = "20261204-1";
+	const page_cache_version = "20261207-2";
 
 	try {
-		if (window.localStorage?.getItem("_okr_workspace_cache_version") !== workspace_cache_version) {
+		if (window.localStorage?.getItem("_okr_workspace_cache_version") !== page_cache_version) {
 			window.localStorage?.removeItem("_page:okr-workspace");
-			window.localStorage?.setItem("_okr_workspace_cache_version", workspace_cache_version);
+			window.localStorage?.removeItem("_page:objective");
+			window.localStorage?.setItem("_okr_workspace_cache_version", page_cache_version);
 		}
 	} catch (error) {
 		// Ignore unavailable localStorage.
