@@ -26,7 +26,7 @@ app_license = "mit"
 
 # include js, css files in header of desk.html
 app_include_css = "/assets/okr_management/css/okr_management.css?v=20261123-4"
-app_include_js = "/assets/okr_management/js/okr_management.js?v=20261207-3"
+app_include_js = "/assets/okr_management/js/okr_management.js?v=20261207-2"
 
 # include js, css files in header of web template
 # web_include_css = "/assets/okr_management/css/okr_management.css"
