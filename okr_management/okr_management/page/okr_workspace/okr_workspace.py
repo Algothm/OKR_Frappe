@@ -253,7 +253,6 @@ def get_filter_options() -> dict:
 		"OKR Plan",
 		filters={"status": ["!=", "Archived"]},
 		fields=["name", "plan_name", "financial_year", "status", "planned_activation_date"],
-		limit_page_length=100,
 	)
 	status_rank = {"Active": 0, "Draft": 1, "Archived": 2}
 	plans.sort(
@@ -263,7 +262,18 @@ def get_filter_options() -> dict:
 			row.plan_name or row.name,
 		)
 	)
-	default_plan = next((row.name for row in plans if row.status == "Active"), plans[0].name if plans else "")
+	scope = get_hierarchy_visibility_scope()
+	plans_with_records = set()
+	if plans and (scope["read_all"] or scope["visible_objectives"]):
+		objective_filters = {"parent_plan": ["in", [row.name for row in plans]]}
+		if not scope["read_all"]:
+			# These are the owned/assigned Objective branches and the Objectives in
+			# managed plans that My OKRs can show when a single plan is selected.
+			objective_filters["name"] = ["in", list(scope["visible_objectives"])]
+		plans_with_records = set(
+			frappe.get_all("OKR Objective", filters=objective_filters, distinct=True, pluck="parent_plan")
+		)
+	default_plan = next((row.name for row in plans if row.name in plans_with_records), plans[0].name if plans else "")
 	return {
 		"plans": plans,
 		"default_plan": default_plan,
