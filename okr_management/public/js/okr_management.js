@@ -1,7 +1,7 @@
 window.okr_management = window.okr_management || {};
 
 (() => {
-	const page_cache_version = "20261207-2";
+	const page_cache_version = "20261207-4";
 
 	try {
 		if (window.localStorage?.getItem("_okr_workspace_cache_version") !== page_cache_version) {
