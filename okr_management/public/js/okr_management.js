@@ -1,18 +1,34 @@
 window.okr_management = window.okr_management || {};
 
 (() => {
-	const page_cache_version = "20261207-2";
+	const page_cache_version = "20261207-3";
 
 	try {
 		if (window.localStorage?.getItem("_okr_workspace_cache_version") !== page_cache_version) {
 			window.localStorage?.removeItem("_page:okr-workspace");
 			window.localStorage?.removeItem("_page:objective");
+			window.localStorage?.removeItem("_page:key-result");
 			window.localStorage?.setItem("_okr_workspace_cache_version", page_cache_version);
 		}
 	} catch (error) {
 		// Ignore unavailable localStorage.
 	}
 })();
+
+// These legacy URLs can resolve to a Workspace or an empty Desk Page.
+// Let Frappe route to the DocType only when its native read route is available.
+if (frappe.re_route) {
+	const readable_doctypes = new Set(frappe.boot?.user?.can_read || []);
+	for (const [alias, doctype, route] of [
+		["plan", "OKR Plan", "okr-plan"],
+		["action-item", "OKR Action Item", "okr-action-item"],
+		["check-in", "OKR Check In", "okr-check-in"],
+	]) {
+		if (readable_doctypes.has(doctype)) {
+			frappe.re_route[alias] = route;
+		}
+	}
+}
 
 frappe.listview_settings["OKR Objective"] = {
 	onload(listview) {
