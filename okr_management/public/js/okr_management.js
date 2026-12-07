@@ -1,3 +1,5 @@
+window.okr_management = window.okr_management || {};
+
 (() => {
 	const workspace_cache_version = "20261204-1";
 
