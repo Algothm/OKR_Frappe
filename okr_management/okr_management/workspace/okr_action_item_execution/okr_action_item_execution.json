@@ -22,7 +22,14 @@
  "parent_page": "OKR Workspace",
  "public": 1,
  "quick_lists": [],
- "roles": [],
+ "roles": [
+  {
+   "role": "OKR User"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
  "sequence_id": 3.3,
  "shortcuts": [{"doc_view": "List", "label": "OKR Action Item", "link_to": "OKR Action Item", "type": "DocType"}],
  "title": "OKR Action Item"

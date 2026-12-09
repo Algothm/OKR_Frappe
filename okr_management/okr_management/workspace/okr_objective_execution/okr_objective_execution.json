@@ -39,7 +39,17 @@
  "parent_page": "OKR Workspace",
  "public": 1,
  "quick_lists": [],
- "roles": [],
+ "roles": [
+  {
+   "role": "OKR User"
+  },
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "OKR Admin"
+  }
+ ],
  "sequence_id": 3.1,
  "shortcuts": [
   {
