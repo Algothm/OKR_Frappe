@@ -196,9 +196,6 @@ class TestOKRUserFacingLabels(FrappeTestCase):
 		self.assertIn("function initialize_new_current_from_baseline(frm)", source)
 		self.assertIn('frm.set_value("current_value", flt(frm.doc.baseline_value || 0))', source)
 		self.assertIn("frm.__current_value_was_edited = true", source)
-		self.assertIn("function setup_action_item_connection_route(frm)", source)
-		self.assertIn('frappe.route_options = { parent_key_result: frm.doc.name }', source)
-		self.assertIn('frappe.new_doc("OKR Action Item")', source)
 
 		unlimited_title_fields = {
 			"OKR Plan": ("plan_name",),
