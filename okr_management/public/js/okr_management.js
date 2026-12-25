@@ -475,3 +475,225 @@ window.okr_management.preview_attachment = function (file_url, is_external_link 
 		}
 	});
 })();
+
+// Track filters applied from Connections links and clear only those exact
+// filters when navigating via sidebar, Awesomebar, workspace, or fresh load.
+(() => {
+	const CONNECTION_LINKS = {
+		"OKR Plan": { target: "OKR Objective", fieldname: "parent_plan" },
+		"OKR Objective": { target: "OKR Key Result", fieldname: "objective" },
+		"OKR Key Result": { target: "OKR Action Item", fieldname: "parent_key_result" },
+		"OKR Action Item": { target: "OKR Check In", fieldname: "action_item" },
+	};
+	const TARGET_META = Object.values(CONNECTION_LINKS).reduce((acc, cfg) => {
+		acc[cfg.target] = cfg.fieldname;
+		return acc;
+	}, {});
+	const SLUG_TO_DOCTYPE = {
+		"okr-objective": "OKR Objective",
+		objective: "OKR Objective",
+		"okr-key-result": "OKR Key Result",
+		"key-result": "OKR Key Result",
+		"okr-action-item": "OKR Action Item",
+		"action-item": "OKR Action Item",
+		"okr-check-in": "OKR Check In",
+		"check-in": "OKR Check In",
+	};
+
+	let pending_target = null;
+	let active_list_target = null;
+
+	function storage_key(doctype) {
+		return `okr_connection_filter:${frappe.session?.user || ""}:${doctype}`;
+	}
+
+	function read_tracked(doctype, expected_fieldname) {
+		try {
+			const raw = localStorage.getItem(storage_key(doctype));
+			if (!raw) return null;
+			const parsed = JSON.parse(raw);
+			const fieldname = expected_fieldname || TARGET_META[doctype];
+			if (parsed?.fieldname === fieldname && parsed?.value) {
+				return parsed;
+			}
+		} catch (error) {
+			// Ignore unavailable localStorage.
+		}
+		return null;
+	}
+
+	function write_tracked(doctype, fieldname, value) {
+		try {
+			localStorage.setItem(storage_key(doctype), JSON.stringify({ fieldname, value }));
+		} catch (error) {
+			// Ignore unavailable localStorage.
+		}
+		pending_target = doctype;
+		active_list_target = null;
+	}
+
+	function remove_tracked_key(doctype) {
+		try {
+			localStorage.removeItem(storage_key(doctype));
+		} catch (error) {
+			// Ignore unavailable localStorage.
+		}
+	}
+
+	function matches_tracked(filter, tracked) {
+		return (
+			Array.isArray(filter) &&
+			filter[1] === tracked.fieldname &&
+			filter[2] === "=" &&
+			filter[3] === tracked.value
+		);
+	}
+
+	function clear_in_memory_filter(doctype, tracked) {
+		const list_view = frappe.views?.list_view?.[`List/${doctype}/List`];
+		if (!list_view?.filter_area?.filter_list) return;
+
+		const std_field = list_view.page?.fields_dict?.[tracked.fieldname];
+		const std_val = std_field?.get_value?.();
+		const adv_filter = list_view.filter_area.filter_list.get_filter(tracked.fieldname);
+		const adv_tuple = adv_filter?.get_value?.();
+
+		if (std_val === tracked.value || matches_tracked(adv_tuple, tracked)) {
+			list_view.filter_area.remove(tracked.fieldname);
+		}
+	}
+
+	function load_user_settings(doctype) {
+		return Promise.resolve(frappe.model.with_doctype(doctype)).then(() => {
+			if (frappe.model.user_settings?.[doctype]) {
+				return frappe.model.user_settings[doctype];
+			}
+			return frappe.model.user_settings.get(doctype).then((settings) => {
+				frappe.model.user_settings[doctype] = settings || {};
+				return frappe.model.user_settings[doctype];
+			});
+		});
+	}
+
+	function clear_tracked_filter(doctype, expected_fieldname) {
+		const tracked = read_tracked(doctype, expected_fieldname);
+		if (!tracked) {
+			return Promise.resolve(false);
+		}
+
+		const finalize = () => {
+			remove_tracked_key(doctype);
+			clear_in_memory_filter(doctype, tracked);
+			return true;
+		};
+
+		return load_user_settings(doctype)
+			.then((saved) => {
+				const existing_filters = saved?.List?.filters;
+				if (Array.isArray(existing_filters)) {
+					const cleaned = existing_filters.filter((f) => !matches_tracked(f, tracked));
+					if (cleaned.length !== existing_filters.length) {
+						return frappe.model.user_settings.save(doctype, "List", {
+							filters: cleaned,
+						});
+					}
+				}
+				return null;
+			})
+			.then(finalize, finalize);
+	}
+
+	function attach_connection_tracker(frm) {
+		const cfg = CONNECTION_LINKS[frm?.doctype];
+		if (!cfg || frm.is_new() || !frm.dashboard || frm.dashboard._okr_conn_filter_tracked) {
+			return;
+		}
+		if (typeof frm.dashboard.open_document_list !== "function") return;
+
+		const open_document_list = frm.dashboard.open_document_list.bind(frm.dashboard);
+		frm.dashboard.open_document_list = function ($link, show_open) {
+			const doctype = $link?.attr("data-doctype");
+			if (!show_open && doctype === cfg.target && frm.doc?.name) {
+				write_tracked(cfg.target, cfg.fieldname, frm.doc.name);
+			}
+			return open_document_list($link, show_open);
+		};
+		frm.dashboard._okr_conn_filter_tracked = true;
+	}
+
+	function handle_route_change() {
+		const route = frappe.get_route ? frappe.get_route() || [] : [];
+		if (route[0] === "List" && TARGET_META[route[1]]) {
+			const doctype = route[1];
+			if (pending_target === doctype) {
+				pending_target = null;
+				active_list_target = doctype;
+				return;
+			}
+			if (active_list_target === doctype) {
+				return;
+			}
+			const previous_active = active_list_target;
+			active_list_target = null;
+			if (previous_active && read_tracked(previous_active)) {
+				clear_tracked_filter(previous_active);
+			}
+			clear_tracked_filter(doctype);
+			return;
+		}
+
+		if (route[0] === "Form" && active_list_target === route[1]) {
+			return;
+		}
+
+		// Leaving the active connection drill-down for another page clears stale
+		// connection filters while leaving manually saved filters untouched.
+		pending_target = null;
+		active_list_target = null;
+		Object.keys(TARGET_META).forEach((doctype) => {
+			if (read_tracked(doctype)) {
+				clear_tracked_filter(doctype);
+			}
+		});
+	}
+
+	function clear_and_navigate(doctype, expected_fieldname) {
+		const navigate = () => {
+			active_list_target = null;
+			pending_target = null;
+			frappe.route_flags.replace_route = true;
+			frappe.set_route("List", doctype, "List");
+		};
+		clear_tracked_filter(doctype, expected_fieldname).then(navigate, navigate);
+	}
+
+	Object.keys(CONNECTION_LINKS).forEach((source_doctype) => {
+		frappe.ui.form.on(source_doctype, {
+			refresh(frm) {
+				attach_connection_tracker(frm);
+			},
+		});
+	});
+
+	window.okr_management.connection_filters = {
+		attach_connection_tracker,
+		clear_tracked_filter,
+		clear_and_navigate,
+		handle_route_change,
+	};
+
+	$(document).on("page-change", handle_route_change);
+	$(document).on("click", ".sidebar-item-container a[href], .desk-sidebar a[href]", function () {
+		const href = ($(this).attr("href") || "").toLowerCase();
+		for (const [slug, doctype] of Object.entries(SLUG_TO_DOCTYPE)) {
+			if (href.endsWith(`/app/${slug}`) || href.endsWith(`/app/list/${slug}/list`)) {
+				if (active_list_target === doctype) {
+					active_list_target = null;
+					pending_target = null;
+					clear_tracked_filter(doctype);
+				}
+				break;
+			}
+		}
+	});
+})();
