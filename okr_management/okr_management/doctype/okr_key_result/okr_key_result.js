@@ -23,7 +23,6 @@ frappe.ui.form.on("OKR Key Result", {
 		calculate_target_progress(frm);
 		setup_realtime_inputs(frm);
 		sync_key_result_owner(frm);
-		setup_action_item_connection_route(frm);
 	},
 	objective(frm) {
 		populate_objective_context(frm);
@@ -56,22 +55,6 @@ frappe.ui.form.on("OKR Key Result", {
 		calculate_target_progress(frm);
 	},
 });
-
-function setup_action_item_connection_route(frm) {
-	if (frm.is_new()) return;
-	setTimeout(() => {
-		const link = frm.dashboard?.transactions_area?.find(
-			'.document-link[data-doctype="OKR Action Item"] .badge-link'
-		);
-		if (!link?.length) return;
-		link.off("click").on("click.okr-new-action", (event) => {
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			frappe.route_options = { parent_key_result: frm.doc.name };
-			frappe.new_doc("OKR Action Item");
-		});
-	}, 0);
-}
 
 function set_measurement_type_options(frm) {
 	frm.set_df_property("metric_type", "options", [
